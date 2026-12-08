@@ -213,15 +213,22 @@ export const GoalModal: React.FC<GoalModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/60 backdrop-blur-sm transition-opacity">
-      <div className="lg-card w-full max-w-lg rounded-t-[24px] sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-in fade-in-50 slide-in-from-bottom-6 sm:zoom-in-95 duration-200 p-0 border-line">
-        {/* iOS Drag Handle on mobile */}
-        <div className="w-10 h-1 rounded-full bg-ink-4/40 mx-auto mt-2.5 -mb-1 sm:hidden" aria-hidden="true" />
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialData ? 'Edit Savings Vault' : 'Create Savings Vault'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lg-sheet max-w-lg overflow-hidden max-h-[92vh] flex flex-col p-0">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
           <div className="flex items-center space-x-2">
-            <PiggyBank className="w-5 h-5 text-ink" />
+            <PiggyBank className="w-5 h-5 text-ink" strokeWidth={1.8} />
             <h2 className="font-display text-base sm:text-lg font-bold text-ink">
               {initialData ? 'Edit Savings Vault' : 'Create Savings Vault'}
             </h2>
@@ -229,7 +236,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-sunken active:scale-90 transition-all"
+            className="lg-iconbtn"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -239,19 +246,19 @@ export const GoalModal: React.FC<GoalModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           {/* Rules & Policy Notice */}
-          <div className="p-3.5 rounded-xl bg-accent/10 border border-accent/20 text-xs text-ink space-y-1">
+          <div className="p-3.5 rounded-xl bg-accent-soft border border-line text-xs text-ink space-y-1">
             <div className="flex items-center space-x-1.5 font-bold">
               <Info className="w-4 h-4 text-accent shrink-0" />
               <span>How Your Savings Vault Works</span>
             </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted">
-              Deposit funds anytime. On maturity, withdraw with a standard <strong>2%</strong> processing fee. Early withdrawals before the maturity date incur a <strong>10%</strong> early penalty fee.
+            <p className="text-xs leading-relaxed text-ink-3">
+              Deposit funds anytime. On maturity, withdraw with a standard <strong className="text-ink">2%</strong> processing fee. Early withdrawals before the maturity date incur a <strong className="text-ink">10%</strong> early penalty fee.
             </p>
           </div>
 
           {/* Vault Name */}
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+            <label className="lg-label block mb-1.5">
               Savings Vault Name
             </label>
             <input
@@ -267,7 +274,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
           {/* Target Amount & Currency */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+              <label className="lg-label block mb-1.5">
                 Target Savings Goal
               </label>
               <input
@@ -283,7 +290,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+              <label className="lg-label block mb-1.5">
                 Currency
               </label>
               <select
@@ -302,12 +309,12 @@ export const GoalModal: React.FC<GoalModalProps> = ({
 
           {/* Set End Date with Quick Presets */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num font-bold flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="lg-label flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5" />
                 <span>Target Maturity Date</span>
               </label>
-              <span className="text-[10px] text-ink-muted">
+              <span className="text-xs text-ink-3">
                 2% on/after date, 10% before
               </span>
             </div>
@@ -325,28 +332,28 @@ export const GoalModal: React.FC<GoalModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSetDuration(30)}
-                className="px-2.5 py-1 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-ink/30 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-line-strong transition-colors"
               >
                 +30 Days (1 Mo)
               </button>
               <button
                 type="button"
                 onClick={() => handleSetDuration(90)}
-                className="px-2.5 py-1 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-ink/30 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-line-strong transition-colors"
               >
                 +90 Days (3 Mo)
               </button>
               <button
                 type="button"
                 onClick={() => handleSetDuration(180)}
-                className="px-2.5 py-1 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-ink/30 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-line-strong transition-colors"
               >
                 +180 Days (6 Mo)
               </button>
               <button
                 type="button"
                 onClick={() => handleSetDuration(365)}
-                className="px-2.5 py-1 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-ink/30 transition-colors"
+                className="px-2.5 py-1.5 text-xs rounded-lg bg-sunken border border-line text-ink font-medium hover:border-line-strong transition-colors"
               >
                 +365 Days (1 Yr)
               </button>
@@ -355,12 +362,12 @@ export const GoalModal: React.FC<GoalModalProps> = ({
 
           {/* PAYSTACK DESTINATION SECTION */}
           <div className="border border-line rounded-xl p-4 bg-sunken space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-ink">
                   Link Paystack Payout Destination
                 </span>
-                <span className="text-[11px] text-ink-muted block">
+                <span className="text-xs text-ink-3 block mt-0.5">
                   Connect a verified bank or Mobile Money account for direct Paystack payouts.
                 </span>
               </div>
@@ -369,14 +376,14 @@ export const GoalModal: React.FC<GoalModalProps> = ({
                 id="realMoneyToggle"
                 checked={isRealMoney}
                 onChange={(e) => setIsRealMoney(e.target.checked)}
-                className="w-4 h-4 rounded text-ink bg-surface border-line focus:ring-accent cursor-pointer"
+                className="w-4 h-4 rounded text-accent bg-surface border-line focus:ring-accent cursor-pointer shrink-0"
               />
             </div>
 
             {isRealMoney && (
               <div className="space-y-3 pt-3 border-t border-line animate-in fade-in duration-200">
                 <div>
-                  <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                  <label className="lg-label block mb-1.5">
                     Destination Bank or Mobile Money Network
                   </label>
                   <select
@@ -396,7 +403,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                  <label className="lg-label block mb-1.5">
                     Account / Mobile Money Number
                   </label>
                   <div className="flex space-x-2">
@@ -414,7 +421,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
                       type="button"
                       onClick={handleResolveAccount}
                       disabled={isResolving || !accountNumber}
-                      className="lg-btn-quiet text-xs flex items-center space-x-1 shrink-0 disabled:opacity-50"
+                      className="lg-btn lg-btn-quiet text-xs flex items-center space-x-1 shrink-0 disabled:opacity-50"
                     >
                       {isResolving ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -428,7 +435,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
 
                 {/* Resolved Account Badge */}
                 {isResolved && (
-                  <div className="p-2.5 rounded-xl bg-pos/10 border border-pos/30 flex items-center space-x-2 text-xs text-pos">
+                  <div className="p-2.5 rounded-xl bg-pos-soft border border-line flex items-center space-x-2 text-xs text-pos">
                     <CheckCircle className="w-4 h-4 shrink-0" />
                     <span className="font-bold font-mono-num truncate">
                       Account Name: {accountName}
@@ -444,14 +451,14 @@ export const GoalModal: React.FC<GoalModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="lg-btn-quiet text-xs"
+              className="lg-btn lg-btn-quiet text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="lg-btn-solid text-xs"
+              className="lg-btn lg-btn-solid text-xs"
             >
               {isSubmitting ? 'Securing...' : initialData ? 'Save Changes' : 'Create Vault'}
             </button>

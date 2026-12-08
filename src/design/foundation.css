@@ -376,22 +376,20 @@
      ========================================================================== */
 
   .t-hero {
-    font-size: clamp(2.375rem, 6vw, 3.625rem); /* 38 → 58px */
     font-size: clamp(2.25rem, 5vw, 3.25rem);
     font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.03em;
     line-height: 1.05;
     letter-spacing: -0.025em;
+    text-wrap: balance;
     color: var(--lg-ink);
   }
 
   .t-title {
-    font-size: 1.25rem; /* 20px */
     font-size: 1.25rem;
     font-weight: 700;
     line-height: 1.2;
     letter-spacing: -0.015em;
+    text-wrap: balance;
     color: var(--lg-ink);
   }
 
@@ -1222,6 +1220,240 @@
     transform: translateY(-0.5px);
   }
 
+  /* ==========================================================================
+     Liquid Glass & Tactile Micro-Interaction Primitives
+     ========================================================================== */
+
+  .lg-glass {
+    background-color: rgba(255, 255, 255, 0.94);
+    background-color: color-mix(in srgb, var(--lg-surface) 94%, transparent);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid var(--lg-line-strong);
+    box-shadow:
+      0 12px 32px -6px rgba(10, 25, 47, 0.14),
+      0 0 0 1px var(--lg-line),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .lg-pop.lg-glass {
+    background-color: rgba(255, 255, 255, 0.96);
+    background-color: color-mix(in srgb, var(--lg-surface) 96%, transparent);
+    box-shadow:
+      var(--lg-e3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .dark .lg-glass,
+  [data-theme="dark"] .lg-glass {
+    background-color: rgba(14, 22, 38, 0.94);
+    background-color: color-mix(in srgb, var(--lg-surface) 94%, transparent);
+    border-color: var(--lg-line-strong);
+    box-shadow:
+      0 16px 40px -6px rgba(0, 0, 0, 0.68),
+      0 0 0 1px rgba(255, 255, 255, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  .dark .lg-pop.lg-glass,
+  [data-theme="dark"] .lg-pop.lg-glass {
+    background-color: rgba(14, 22, 38, 0.96);
+    background-color: color-mix(in srgb, var(--lg-surface) 96%, transparent);
+    box-shadow:
+      0 18px 44px -6px rgba(0, 0, 0, 0.72),
+      0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  .lg-glass-bar {
+    background-color: rgba(255, 255, 255, 0.88);
+    background-color: color-mix(in srgb, var(--lg-surface) 88%, transparent);
+    backdrop-filter: blur(18px) saturate(175%);
+    -webkit-backdrop-filter: blur(18px) saturate(175%);
+    box-shadow: inset 0 -1px 0 rgba(10, 25, 47, 0.04);
+  }
+
+  .dark .lg-glass-bar,
+  [data-theme="dark"] .lg-glass-bar {
+    background-color: rgba(10, 16, 28, 0.88);
+    background-color: color-mix(in srgb, var(--lg-canvas) 88%, transparent);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  @keyframes lg-shake-x {
+    0%, 100% {
+      transform: translate3d(0, 0, 0);
+    }
+    18% {
+      transform: translate3d(-6px, 0, 0);
+    }
+    36% {
+      transform: translate3d(5px, 0, 0);
+    }
+    54% {
+      transform: translate3d(-4px, 0, 0);
+    }
+    72% {
+      transform: translate3d(3px, 0, 0);
+    }
+    90% {
+      transform: translate3d(-1px, 0, 0);
+    }
+  }
+
+  .lg-shake {
+    animation: lg-shake-x 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+
+  @keyframes lg-heart-burst {
+    0% {
+      transform: scale(1);
+    }
+    35% {
+      transform: scale(1.36);
+    }
+    70% {
+      transform: scale(0.9);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  .lg-heart-pop {
+    animation: lg-heart-burst 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  @keyframes lg-check-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.65);
+    }
+    65% {
+      opacity: 1;
+      transform: scale(1.12);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .lg-check-pop {
+    animation: lg-check-in 240ms var(--lg-ease-spring) both;
+  }
+
+  /* Bouncy iOS-grade spring switch */
+  .lg-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 48px;
+    height: 28px;
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid var(--lg-line-strong);
+    background-color: var(--lg-sunken);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color 220ms var(--lg-ease-ios),
+      border-color 220ms var(--lg-ease-ios),
+      transform 120ms ease;
+  }
+
+  .lg-switch:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  .lg-switch[aria-checked="true"] {
+    background-color: var(--lg-solid);
+    border-color: var(--lg-solid);
+  }
+
+  .lg-switch-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background-color: #ffffff;
+    box-shadow: 0 1px 3px rgba(10, 25, 47, 0.25);
+    transform: translate3d(0, 0, 0);
+    transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .dark .lg-switch[aria-checked="true"] .lg-switch-thumb,
+  [data-theme="dark"] .lg-switch[aria-checked="true"] .lg-switch-thumb {
+    background-color: var(--lg-on-solid);
+  }
+
+  .lg-switch[aria-checked="true"] .lg-switch-thumb {
+    transform: translate3d(20px, 0, 0);
+  }
+
+  .lg-switch:focus-visible {
+    outline: 2px solid var(--lg-accent);
+    outline-offset: 2px;
+  }
+
+  @keyframes lg-ken-burns-drift {
+    0% {
+      transform: scale(1) translate3d(0, 0, 0);
+    }
+    50% {
+      transform: scale(1.045) translate3d(-0.8%, -0.5%, 0);
+    }
+    100% {
+      transform: scale(1) translate3d(0, 0, 0);
+    }
+  }
+
+  .lg-ken-burns {
+    animation: lg-ken-burns-drift 22s ease-in-out infinite;
+    backface-visibility: hidden;
+    transform: translateZ(0);
+    will-change: transform;
+  }
+
+  @keyframes lg-slide-progress-x {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .lg-slide-fill {
+    transform-origin: left center;
+    animation: lg-slide-progress-x 5000ms linear both;
+    will-change: transform;
+  }
+
+  @keyframes lg-cta-sheen-glide {
+    0% {
+      transform: translate3d(-115%, 0, 0);
+    }
+    48% {
+      transform: translate3d(115%, 0, 0);
+    }
+    100% {
+      transform: translate3d(115%, 0, 0);
+    }
+  }
+
+  .lg-cta-sheen {
+    backface-visibility: hidden;
+    animation: lg-cta-sheen-glide 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    will-change: transform;
+  }
+
+  .lg-cta-sheen-delayed {
+    backface-visibility: hidden;
+    animation: lg-cta-sheen-glide 4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    animation-delay: 2s;
+    will-change: transform;
+  }
+
   /* Motion is a courtesy, not a requirement. Anyone who has asked their system
      to stop animating gets the interface with no movement at all. */
   @media (prefers-reduced-motion: reduce) {
@@ -1230,8 +1462,29 @@
     .lg-pop,
     .lg-stagger > *,
     .lg-breathe,
-    .lg-pulse-dot {
+    .lg-pulse-dot,
+    .lg-shake,
+    .lg-heart-pop,
+    .lg-check-pop,
+    .lg-ken-burns,
+    .lg-slide-fill,
+    .lg-cta-sheen,
+    .lg-cta-sheen-delayed {
       animation: none;
+    }
+
+    .lg-slide-fill {
+      transform: scaleX(1);
+    }
+
+    .lg-cta-sheen,
+    .lg-cta-sheen-delayed {
+      display: none;
+    }
+
+    .lg-switch,
+    .lg-switch-thumb {
+      transition: none;
     }
 
     .lg-btn:active:not(:disabled),

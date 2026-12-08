@@ -108,11 +108,20 @@ export const DebtModal: React.FC<DebtModalProps> = ({
   const remaining = initialData ? Math.max(0, initialData.amount - (initialData.paid || 0)) : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-ink/60 backdrop-blur-xs">
-      <div className="lg-card w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150 p-0">
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isPaymentMode ? 'Record Debt Payment' : initialData ? 'Edit Debt Record' : 'Track Debt / Credit'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lg-sheet max-w-md overflow-hidden flex flex-col max-h-[92vh] p-0">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
           <div className="flex items-center space-x-2">
-            <Layers className="w-5 h-5 text-ink" />
+            <Layers className="w-5 h-5 text-ink" strokeWidth={1.8} />
             <h2 className="font-display text-base font-bold text-ink">
               {isPaymentMode
                 ? 'Record Debt Payment'
@@ -124,7 +133,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-sunken transition-colors"
+            className="lg-iconbtn"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -135,26 +144,26 @@ export const DebtModal: React.FC<DebtModalProps> = ({
           {isPaymentMode ? (
             <div className="space-y-4">
               <div className="p-3.5 bg-sunken rounded-xl border border-line space-y-1.5 text-xs">
-                <div className="flex justify-between text-ink-muted">
+                <div className="flex justify-between gap-2 text-ink-3">
                   <span>Counterparty / Entity:</span>
-                  <span className="font-bold text-ink">{initialData.person}</span>
+                  <span className="font-bold text-ink truncate">{initialData.person}</span>
                 </div>
-                <div className="flex justify-between text-ink-muted">
+                <div className="flex justify-between gap-2 text-ink-3">
                   <span>Category:</span>
                   <span className={initialData.direction === 'i_owe' ? 'text-neg font-bold' : 'text-pos font-bold'}>
                     {initialData.direction === 'i_owe' ? 'I Owe (Payable)' : 'Owed to Me (Receivable)'}
                   </span>
                 </div>
-                <div className="flex justify-between text-ink-muted pt-1.5 border-t border-line font-mono-num num">
+                <div className="flex justify-between gap-2 text-ink-3 pt-1.5 border-t border-line font-mono-num num">
                   <span>Remaining Balance:</span>
-                  <span className="font-bold text-ink">
+                  <span className="font-bold text-ink whitespace-nowrap">
                     {formatCurrency(remaining, initialData.currency)}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                <label className="lg-label block mb-1.5">
                   Payment Installment ({initialData.currency})
                 </label>
                 <input
@@ -173,33 +182,33 @@ export const DebtModal: React.FC<DebtModalProps> = ({
           ) : (
             <>
               {/* Direction Toggle */}
-              <div className="lg-seg">
+              <div className="lg-seg w-full" role="tablist" aria-label="Debt direction">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={direction === 'owed_to_me'}
                   onClick={() => setDirection('owed_to_me')}
-                  className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${
-                    direction === 'owed_to_me' ? 'active text-pos' : ''
-                  }`}
+                  className="flex-1 flex items-center justify-center space-x-1.5"
                 >
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-pos" />
                   <span>Owed to Me</span>
                 </button>
 
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={direction === 'i_owe'}
                   onClick={() => setDirection('i_owe')}
-                  className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${
-                    direction === 'i_owe' ? 'active text-neg' : ''
-                  }`}
+                  className="flex-1 flex items-center justify-center space-x-1.5"
                 >
-                  <ArrowDownLeft className="w-3.5 h-3.5" />
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-neg" />
                   <span>I Owe</span>
                 </button>
               </div>
 
               {/* Person */}
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                <label className="lg-label block mb-1.5">
                   Counterparty / Person Name
                 </label>
                 <input
@@ -215,7 +224,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
               {/* Total Amount & Currency */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                  <label className="lg-label block mb-1.5">
                     Total Amount
                   </label>
                   <input
@@ -230,7 +239,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                  <label className="lg-label block mb-1.5">
                     Currency
                   </label>
                   <select
@@ -249,7 +258,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
 
               {/* Due Date */}
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                <label className="lg-label block mb-1.5">
                   Expected Repayment Due Date
                 </label>
                 <input
@@ -262,7 +271,7 @@ export const DebtModal: React.FC<DebtModalProps> = ({
 
               {/* Note */}
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                <label className="lg-label block mb-1.5">
                   Reason / Contract Notes
                 </label>
                 <input
@@ -280,14 +289,14 @@ export const DebtModal: React.FC<DebtModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="lg-btn-quiet text-xs"
+              className="lg-btn lg-btn-quiet text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="lg-btn-solid text-xs"
+              className="lg-btn lg-btn-solid text-xs"
             >
               {isSubmitting
                 ? 'Processing...'

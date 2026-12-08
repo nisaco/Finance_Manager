@@ -97,11 +97,11 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
             <LedgerLogo size={28} />
             <div className="min-w-0">
               <span className="t-card block tracking-tight text-sm font-bold truncate">Fimara</span>
-              <span className="t-meta block truncate text-[10px]">Financial OS</span>
+              <span className="t-meta block truncate text-xs">Financial OS</span>
             </div>
           </button>
 
-          <button onClick={onClose} className="lg-iconbtn shrink-0 active:scale-90 transition-transform p-1.5" aria-label="Close menu">
+          <button onClick={onClose} className="lg-iconbtn shrink-0 active:scale-90 transition-transform" aria-label="Close menu">
             <X className="w-4 h-4" strokeWidth={1.7} />
           </button>
         </div>
@@ -109,7 +109,7 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
         {/* ---- Sections ---- */}
         <div className="flex-1 overflow-y-auto overscroll-contain touch-pan-y lg-stagger">
           <div className="px-3.5 pt-3 pb-1" style={delay()}>
-            <span className="t-eyebrow text-[10px]">Go to</span>
+            <span className="t-eyebrow">Go to</span>
           </div>
 
           {navItems.map((item) => {
@@ -142,10 +142,10 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
                   <Icon className="w-4 h-4" strokeWidth={1.7} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className={`block truncate ${isActive ? 't-card text-xs font-semibold' : 't-body text-xs text-ink'}`}>
+                  <span className={`block truncate ${isActive ? 't-card text-sm font-semibold' : 't-body text-sm text-ink'}`}>
                     {item.label}
                   </span>
-                  {isActive && <span className="t-meta block text-[10px] leading-tight">Current</span>}
+                  {isActive && <span className="t-meta block text-xs leading-tight">Current</span>}
                 </span>
                 <ChevronRight
                   className="w-3.5 h-3.5 text-ink-4 shrink-0"
@@ -159,7 +159,7 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
           {(onOpenLiveVoice || onOpenAuditLogs || onOpenInstallModal) && (
             <>
               <div className="px-3.5 pt-4 pb-1 mt-1 border-t border-line" style={delay()}>
-                <span className="t-eyebrow text-[10px]">Tools</span>
+                <span className="t-eyebrow">Tools</span>
               </div>
 
               {onOpenLiveVoice && (
@@ -175,8 +175,8 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
                     <Mic className="w-4 h-4" strokeWidth={1.7} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="t-body text-xs text-ink block truncate">Live Voice Fima</span>
-                    <span className="t-meta block text-[10px] truncate">Talk with AI</span>
+                    <span className="t-body text-sm text-ink block truncate">Live Voice Fima</span>
+                    <span className="t-meta block text-xs truncate">Talk with AI</span>
                   </span>
                   <ChevronRight
                     className="w-3.5 h-3.5 text-ink-4 shrink-0"
@@ -199,8 +199,8 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
                     <History className="w-4 h-4" strokeWidth={1.7} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="t-body text-xs text-ink block truncate">Audit log</span>
-                    <span className="t-meta block text-[10px] truncate">Fund movement</span>
+                    <span className="t-body text-sm text-ink block truncate">Audit log</span>
+                    <span className="t-meta block text-xs truncate">Fund movement</span>
                   </span>
                   <ChevronRight
                     className="w-3.5 h-3.5 text-ink-4 shrink-0"
@@ -219,12 +219,12 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
                   className="lg-row !min-h-[50px] !py-2.5 !px-3.5"
                   style={delay()}
                 >
-                  <span className="lg-row-icon !w-[32px] !h-[32px] !rounded-lg text-amber-500" aria-hidden="true">
+                  <span className="lg-row-icon !w-[32px] !h-[32px] !rounded-lg text-accent" aria-hidden="true">
                     <Download className="w-4 h-4" strokeWidth={1.7} />
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="t-body text-xs text-ink block truncate">Install App</span>
-                    <span className="t-meta block text-[10px] truncate">Add to Home Screen</span>
+                    <span className="t-body text-sm text-ink block truncate">Install App</span>
+                    <span className="t-meta block text-xs truncate">Add to Home Screen</span>
                   </span>
                   <ChevronRight
                     className="w-3.5 h-3.5 text-ink-4 shrink-0"
@@ -242,7 +242,7 @@ export const NavigationSidebar: React.FC<NavigationSidebarProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="t-card truncate text-xs font-semibold">{user?.username || 'User'}</div>
-              <div className="t-meta truncate text-[10px]">{user?.email}</div>
+              <div className="t-meta truncate text-xs">{user?.email}</div>
             </div>
             <button
               onClick={toggleTheme}

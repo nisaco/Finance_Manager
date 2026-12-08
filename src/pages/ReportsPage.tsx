@@ -173,22 +173,22 @@ export const ReportsPage: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="lg-card p-4 space-y-1">
           <span className="t-eyebrow text-ink-3 block truncate">Total Inflow</span>
-          <div className="text-base sm:text-lg md:text-xl num font-bold text-pos truncate">
+          <div className="text-base sm:text-lg md:text-xl num font-bold text-pos whitespace-nowrap">
             +{formatCurrency(summary?.totalIncome || 0, currency)}
           </div>
         </div>
 
         <div className="lg-card p-4 space-y-1">
           <span className="t-eyebrow text-ink-3 block truncate">Total Outflow</span>
-          <div className="text-base sm:text-lg md:text-xl num font-bold text-neg truncate">
-            -{formatCurrency(summary?.totalExpense || 0, currency)}
+          <div className="text-base sm:text-lg md:text-xl num font-bold text-neg whitespace-nowrap">
+            −{formatCurrency(summary?.totalExpense || 0, currency)}
           </div>
         </div>
 
         <div className="lg-card p-4 space-y-1">
           <span className="t-eyebrow text-ink-3 block truncate">Net Cash Flow</span>
           <div
-            className={`text-base sm:text-lg md:text-xl num font-bold truncate ${
+            className={`text-base sm:text-lg md:text-xl num font-bold whitespace-nowrap ${
               isPositiveNet ? 'text-pos' : isNegativeNet ? 'text-neg' : 'text-ink'
             }`}
           >
@@ -199,7 +199,7 @@ export const ReportsPage: React.FC = () => {
 
         <div className="lg-card p-4 space-y-1">
           <span className="t-eyebrow text-ink-3 block truncate">Savings Rate</span>
-          <div className="text-base sm:text-lg md:text-xl num font-bold text-ink truncate">
+          <div className="text-base sm:text-lg md:text-xl num font-bold text-ink whitespace-nowrap">
             {summary?.savingsRate || 0}%
           </div>
         </div>
@@ -222,19 +222,27 @@ export const ReportsPage: React.FC = () => {
           </div>
 
           <div className="h-64 sm:h-72 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={trends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <XAxis dataKey="label" stroke="var(--lg-ink-3, #667085)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--lg-ink-3, #667085)" fontSize={11} tickLine={false} />
-                <Tooltip content={<CustomTooltip />} />
-                <Legend
-                  wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }}
-                  iconType="circle"
-                />
-                <Bar dataKey="income" name="Inflow" fill="var(--lg-pos, #067A55)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expense" name="Outflow" fill="var(--lg-neg, #B42318)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {isLoading ? (
+              <div className="h-full rounded-xl bg-sunken animate-pulse border border-line" />
+            ) : trends.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-ink-3">
+                No trend data recorded yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={trends} margin={{ top: 10, right: 10, left: -12, bottom: 0 }}>
+                  <XAxis dataKey="label" stroke="var(--lg-ink-3)" fontSize={12} tickLine={false} />
+                  <YAxis stroke="var(--lg-ink-3)" fontSize={12} tickLine={false} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Legend
+                    wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }}
+                    iconType="circle"
+                  />
+                  <Bar dataKey="income" name="Inflow" fill="var(--lg-pos)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="expense" name="Outflow" fill="var(--lg-neg)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -248,18 +256,20 @@ export const ReportsPage: React.FC = () => {
                   Category Share
                 </h2>
               </div>
-              <div className="lg-seg">
+              <div className="lg-seg" role="tablist" aria-label="Category share report type">
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={reportType === 'expense'}
                   onClick={() => setReportType('expense')}
-                  className={`lg-seg-btn ${reportType === 'expense' ? 'active' : ''}`}
                 >
                   Expenses
                 </button>
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={reportType === 'income'}
                   onClick={() => setReportType('income')}
-                  className={`lg-seg-btn ${reportType === 'income' ? 'active' : ''}`}
                 >
                   Incomes
                 </button>
@@ -267,7 +277,9 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             <div className="h-48 sm:h-52 w-full pt-2">
-              {breakdown.length === 0 ? (
+              {isLoading ? (
+                <div className="h-full rounded-xl bg-sunken animate-pulse border border-line" />
+              ) : breakdown.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-xs text-ink-3">
                   No category records available for this period.
                 </div>
@@ -304,13 +316,13 @@ export const ReportsPage: React.FC = () => {
               <div key={item.category} className="flex justify-between items-center text-xs pt-2 first:pt-0">
                 <div className="flex items-center gap-2 truncate mr-2">
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    className="w-2.5 h-2.5 rounded-[3px] shrink-0"
                     style={{ backgroundColor: getCategoryColor(item.category) }}
                     aria-hidden="true"
                   />
                   <span className="text-ink font-semibold truncate">{item.category}</span>
                 </div>
-                <div className="text-right shrink-0">
+                <div className="text-right shrink-0 whitespace-nowrap">
                   <span className="num font-bold text-ink">
                     {formatCurrency(item.amount, currency)}
                   </span>
@@ -339,28 +351,36 @@ export const ReportsPage: React.FC = () => {
         </div>
 
         <div className="h-56 w-full pt-2">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={trends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-              <defs>
-                <linearGradient id="netGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--lg-accent, #0F5257)" stopOpacity={0.15} />
-                  <stop offset="95%" stopColor="var(--lg-accent, #0F5257)" stopOpacity={0.0} />
-                </linearGradient>
-              </defs>
-              <XAxis dataKey="label" stroke="var(--lg-ink-3, #667085)" fontSize={11} tickLine={false} />
-              <YAxis stroke="var(--lg-ink-3, #667085)" fontSize={11} tickLine={false} />
-              <Tooltip content={<CustomTooltip />} />
-              <Area
-                type="monotone"
-                dataKey="net"
-                name="Net Savings"
-                stroke="var(--lg-accent, #0F5257)"
-                strokeWidth={2}
-                fillOpacity={1}
-                fill="url(#netGradient)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+          {isLoading ? (
+            <div className="h-full rounded-xl bg-sunken animate-pulse border border-line" />
+          ) : trends.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-xs text-ink-3">
+              No monthly savings curve data yet.
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trends} margin={{ top: 10, right: 10, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="netGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--lg-accent)" stopOpacity={0.18} />
+                    <stop offset="95%" stopColor="var(--lg-accent)" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="label" stroke="var(--lg-ink-3)" fontSize={12} tickLine={false} />
+                <YAxis stroke="var(--lg-ink-3)" fontSize={12} tickLine={false} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area
+                  type="monotone"
+                  dataKey="net"
+                  name="Net Savings"
+                  stroke="var(--lg-accent)"
+                  strokeWidth={2}
+                  fillOpacity={1}
+                  fill="url(#netGradient)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
     </div>

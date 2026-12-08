@@ -22,6 +22,7 @@ import { formatCurrency, formatDate } from '../design/tokens';
 import { api } from '../api/client';
 import { VaultWithdrawalModal } from '../components/Modals/VaultWithdrawalModal';
 import { TermsModal } from '../components/TermsModal';
+import { HoldToConfirmButton } from '../components/common/TactileControls';
 
 interface GoalsPageProps {
   onOpenNewGoal: () => void;
@@ -44,6 +45,10 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
   const [transfers, setTransfers] = useState<FundTransfer[]>([]);
   const [loadingTransfers, setLoadingTransfers] = useState(false);
   const [filterType, setFilterType] = useState<'all' | 'active' | 'matured' | 'pending'>('all');
+  const [goalToDelete, setGoalToDelete] = useState<Goal | null>(null);
+  const [isDeletingGoal, setIsDeletingGoal] = useState(false);
+  const [verifyingRef, setVerifyingRef] = useState<string | null>(null);
+  const [verifiedRef, setVerifiedRef] = useState<string | null>(null);
 
   const currency = activeProfile?.displayCurrency || 'GHS';
 
@@ -101,15 +106,22 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Delete this savings vault? Past recorded transactions will remain in your ledger.')) {
-      try {
-        await api.deleteGoal(id);
-        notify('Savings vault deleted');
-        await refreshData();
-      } catch (err: any) {
-        notify(err.message || 'Delete failed', 'error');
-      }
+  const handleDelete = async (goal: Goal) => {
+    setGoalToDelete(goal);
+  };
+
+  const confirmDeleteGoal = async () => {
+    if (!goalToDelete) return;
+    setIsDeletingGoal(true);
+    try {
+      await api.deleteGoal(goalToDelete.id);
+      notify('Savings vault deleted');
+      setGoalToDelete(null);
+      await refreshData();
+    } catch (err: any) {
+      notify(err.message || 'Delete failed', 'error');
+    } finally {
+      setIsDeletingGoal(false);
     }
   };
 
@@ -127,8 +139,13 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
   };
 
   const handleVerifySingleTransfer = async (reference: string) => {
+    setVerifyingRef(reference);
     try {
       const updated = await api.verifyTransfer(reference);
+      if (updated.status === 'success') {
+        setVerifiedRef(reference);
+        setTimeout(() => setVerifiedRef(null), 1600);
+      }
       notify(`Transfer status: ${updated.status}`);
       if (selectedGoalForTransfers) {
         handleViewTransfers(selectedGoalForTransfers);
@@ -136,6 +153,8 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
       await refreshData();
     } catch (err: any) {
       notify(err.message || 'Verification check failed', 'error');
+    } finally {
+      setVerifyingRef(null);
     }
   };
 
@@ -144,12 +163,10 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="t-title text-ink font-bold">Savings Vaults &amp; Goals</h1>
-          </div>
+          <h1 className="t-title text-ink font-bold">Savings Vaults</h1>
           <p className="t-meta text-ink-3 mt-1">
             {activeProfile?.name ? `${activeProfile.name} · ` : ''}
-            Deposit anytime · Set a maturity date for 2% payout or withdraw early with standard penalty
+            2% payout fee after maturity · 10% early break penalty
           </p>
         </div>
 
@@ -201,10 +218,10 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
             <span>Total Vault Reserves</span>
             <Wallet className="w-4 h-4 text-pos" strokeWidth={1.7} />
           </div>
-          <div className="text-lg sm:text-xl num font-bold text-ink">
+          <div className="text-lg sm:text-xl num font-bold text-ink whitespace-nowrap">
             {formatCurrency(totalSaved, currency)}
           </div>
-          <div className="text-xs text-ink-3 num">
+          <div className="text-xs text-ink-3 num whitespace-nowrap">
             Target: {formatCurrency(totalTarget, currency)}
           </div>
         </div>
@@ -214,7 +231,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
             <span>Available to Withdraw</span>
             <ArrowDownLeft className="w-4 h-4 text-pos" strokeWidth={1.7} />
           </div>
-          <div className="text-lg sm:text-xl num font-bold text-pos">
+          <div className="text-lg sm:text-xl num font-bold text-pos whitespace-nowrap">
             {formatCurrency(availableToWithdraw, currency)}
           </div>
           <div className="text-xs text-ink-3">
@@ -227,7 +244,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
             <span>Disbursement Fee</span>
             <ShieldCheck className="w-4 h-4 text-accent" strokeWidth={1.7} />
           </div>
-          <div className="text-lg sm:text-xl num font-bold text-ink">
+          <div className="text-lg sm:text-xl num font-bold text-ink whitespace-nowrap">
             2% Standard
           </div>
           <div className="text-xs text-ink-3">
@@ -240,7 +257,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
             <span>Early Withdrawal</span>
             <Lock className="w-4 h-4 text-warn" strokeWidth={1.7} />
           </div>
-          <div className="text-lg sm:text-xl num font-bold text-warn">
+          <div className="text-lg sm:text-xl num font-bold text-warn whitespace-nowrap">
             10% Penalty
           </div>
           <div className="text-xs text-ink-3">
@@ -250,34 +267,38 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        <div className="lg-seg">
+      <div className="flex items-center overflow-x-auto pb-1">
+        <div className="lg-seg" role="tablist" aria-label="Filter savings vaults">
           <button
             type="button"
+            role="tab"
+            aria-selected={filterType === 'all'}
             onClick={() => setFilterType('all')}
-            className={`lg-seg-btn ${filterType === 'all' ? 'active' : ''}`}
           >
             All Vaults ({goals.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={filterType === 'active'}
             onClick={() => setFilterType('active')}
-            className={`lg-seg-btn ${filterType === 'active' ? 'active' : ''}`}
           >
             Active Funds ({fundedGoals.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={filterType === 'matured'}
             onClick={() => setFilterType('matured')}
-            className={`lg-seg-btn ${filterType === 'matured' ? 'active' : ''}`}
           >
             Ready for Maturity ({maturedCount})
           </button>
           {pendingCount > 0 && (
             <button
               type="button"
+              role="tab"
+              aria-selected={filterType === 'pending'}
               onClick={() => setFilterType('pending')}
-              className={`lg-seg-btn ${filterType === 'pending' ? 'active' : ''}`}
             >
               Pending Review ({pendingCount})
             </button>
@@ -321,46 +342,38 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                   {/* Top Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="t-card font-bold text-ink truncate">
-                          {g.name}
-                        </h3>
-                        <span className="lg-tag shrink-0">
-                          Vault
-                        </span>
-                      </div>
+                      <h3 className="t-card font-bold text-ink truncate">
+                        {g.name}
+                      </h3>
 
                       <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                        {/* Target Date Pill */}
                         {g.deadline ? (
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-xs num font-semibold ${
-                              isMatured
-                                ? 'bg-pos-soft text-pos border border-line'
-                                : 'bg-warn-soft text-warn border border-line'
+                            className={`lg-tag num ${
+                              isMatured ? 'lg-tag-pos' : 'lg-tag-warn'
                             }`}
                           >
-                            <Calendar className="w-3.5 h-3.5 mr-1" strokeWidth={1.7} />
+                            <Calendar className="w-3 h-3 mr-1" strokeWidth={1.7} />
                             {isMatured
-                              ? 'Maturity Reached (2% fee)'
-                              : `Matures: ${formatDate(g.deadline)} (${daysRemaining !== null ? `${daysRemaining}d left` : ''})`}
+                              ? 'Maturity Reached · 2% Fee'
+                              : `Matures ${formatDate(g.deadline)}${daysRemaining !== null ? ` · ${daysRemaining}d left` : ''}`}
                           </span>
                         ) : (
                           <span className="lg-tag">
-                            Flexible Date · 2% Payout Fee
+                            Flexible Date · 2% Fee
                           </span>
                         )}
 
                         {g.status === 'pending_withdrawal' ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs num font-semibold bg-warn-soft text-warn border border-line">
-                            <Clock className="w-3.5 h-3.5 mr-1" strokeWidth={1.7} />
-                            Payout Review In Progress
+                          <span className="lg-tag lg-tag-warn num">
+                            <Clock className="w-3 h-3 mr-1" strokeWidth={1.7} />
+                            Payout Review
                           </span>
                         ) : null}
 
                         {isPaystack ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs num font-semibold bg-accent-soft text-accent border border-line truncate max-w-full">
-                            <ShieldCheck className="w-3.5 h-3.5 mr-1 shrink-0" strokeWidth={1.7} />
+                          <span className="lg-tag lg-tag-accent num max-w-full">
+                            <ShieldCheck className="w-3 h-3 mr-1 shrink-0" strokeWidth={1.7} />
                             <span className="truncate">Paystack · {g.paystackDestination.bankName} (•••• {g.paystackDestination.accountLast4})</span>
                           </span>
                         ) : null}
@@ -375,32 +388,32 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                         title="Edit Goal"
                         aria-label="Edit goal"
                       >
-                        <Edit2 className="w-3.5 h-3.5 text-ink-3 hover:text-ink" strokeWidth={1.7} />
+                        <Edit2 className="w-4 h-4 text-ink-3 hover:text-ink" strokeWidth={1.7} />
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDelete(g.id)}
+                        onClick={() => handleDelete(g)}
                         className="lg-iconbtn"
                         title="Delete Goal"
                         aria-label="Delete goal"
                       >
-                        <Trash2 className="w-3.5 h-3.5 text-ink-3 hover:text-neg" strokeWidth={1.7} />
+                        <Trash2 className="w-4 h-4 text-ink-3 hover:text-neg" strokeWidth={1.7} />
                       </button>
                     </div>
                   </div>
 
                   {/* Financial Figures — No progress bars, explicit text figures */}
                   <div className="mt-4 p-3.5 bg-sunken rounded-xl border border-line space-y-2">
-                    <div className="flex justify-between items-baseline">
+                    <div className="flex justify-between items-baseline gap-3">
                       <span className="text-xs text-ink-3 font-medium">Current Balance</span>
-                      <span className="text-lg num font-bold text-ink">
+                      <span className="text-lg num font-bold text-ink whitespace-nowrap">
                         {formatCurrency(g.current, g.currency)}
                       </span>
                     </div>
                     <div className="flex flex-wrap justify-between items-center text-xs num text-ink-3 pt-2 border-t border-line gap-2">
-                      <span>Target: <strong className="text-ink font-semibold">{formatCurrency(g.target, g.currency)}</strong></span>
-                      <span className="text-pos font-semibold">{pct}% funded</span>
-                      <span>Remaining: <strong className="text-ink font-semibold">{formatCurrency(remaining, g.currency)}</strong></span>
+                      <span className="whitespace-nowrap">Target: <strong className="text-ink font-semibold">{formatCurrency(g.target, g.currency)}</strong></span>
+                      <span className="text-pos font-semibold whitespace-nowrap">{pct}% funded</span>
+                      <span className="whitespace-nowrap">Remaining: <strong className="text-ink font-semibold">{formatCurrency(remaining, g.currency)}</strong></span>
                     </div>
                   </div>
                 </div>
@@ -410,7 +423,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                   <button
                     type="button"
                     onClick={() => handleViewTransfers(g)}
-                    className="text-xs text-ink-3 hover:text-ink flex items-center justify-center sm:justify-start gap-1 font-semibold transition-colors py-1 min-h-[36px]"
+                    className="lg-btn lg-btn-ghost lg-btn-sm justify-center sm:justify-start text-ink-3 hover:text-ink"
                   >
                     <History className="w-3.5 h-3.5 text-ink-3" strokeWidth={1.7} />
                     <span>Deposits &amp; Log</span>
@@ -420,14 +433,20 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if ((g.current || 0) <= 0) {
-                          notify('This vault has 0 balance to withdraw. Make a deposit first.', 'info');
+                        if (g.status === 'pending_withdrawal') {
+                          notify('A payout request for this vault is already under review.', 'info');
+                        } else if ((g.current || 0) <= 0) {
+                          notify('Deposit funds into this vault first to unlock withdrawal.', 'info');
                         } else {
                           setSelectedGoalForWithdrawal(g);
                         }
                       }}
-                      disabled={g.status === 'pending_withdrawal'}
-                      className="lg-btn lg-btn-quiet text-xs flex-1 sm:flex-initial"
+                      aria-disabled={g.status === 'pending_withdrawal' || (g.current || 0) <= 0}
+                      className={`lg-btn lg-btn-quiet text-xs flex-1 sm:flex-initial ${
+                        g.status === 'pending_withdrawal' || (g.current || 0) <= 0
+                          ? 'opacity-50 cursor-not-allowed'
+                          : ''
+                      }`}
                       title={
                         g.status === 'pending_withdrawal'
                           ? 'Payout request is currently under review'
@@ -436,18 +455,30 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                           : 'Deposit funds to unlock withdrawal'
                       }
                     >
-                      <ArrowDownLeft className="w-3.5 h-3.5" strokeWidth={1.7} />
+                      <ArrowDownLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
                       <span>{g.status === 'pending_withdrawal' ? 'Payout Pending' : 'Withdraw'}</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => onFundGoal(g)}
-                      disabled={g.status === 'pending_withdrawal'}
-                      className="lg-btn lg-btn-solid text-xs flex-1 sm:flex-initial disabled:opacity-40"
-                      title="Deposit money into this savings vault"
+                      onClick={() => {
+                        if (g.status === 'pending_withdrawal') {
+                          notify('Deposits are paused while a payout review is in progress.', 'info');
+                        } else {
+                          onFundGoal(g);
+                        }
+                      }}
+                      aria-disabled={g.status === 'pending_withdrawal'}
+                      className={`lg-btn lg-btn-solid text-xs flex-1 sm:flex-initial ${
+                        g.status === 'pending_withdrawal' ? 'opacity-45 cursor-not-allowed' : ''
+                      }`}
+                      title={
+                        g.status === 'pending_withdrawal'
+                          ? 'Paused during payout review'
+                          : 'Deposit money into this savings vault'
+                      }
                     >
-                      <Send className="w-3.5 h-3.5" strokeWidth={1.7} />
+                      <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
                       <span>Deposit</span>
                     </button>
                   </div>
@@ -460,14 +491,23 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
 
       {/* Goal Transfer History Modal */}
       {selectedGoalForTransfers && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="lg-card w-full max-w-lg p-5 sm:p-6 space-y-4 max-h-[85vh] flex flex-col shadow-lg">
-            <div className="flex justify-between items-center border-b border-line pb-3">
+        <div
+          className="lg-scrim z-50 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedGoalForTransfers(null)}
+        >
+          <div
+            className="lg-sheet max-w-lg flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip" aria-hidden="true" />
+            <div className="flex justify-between items-center px-5 py-4 border-b border-line">
               <div>
                 <h3 className="t-card font-bold text-ink">
                   Deposit History: {selectedGoalForTransfers.name}
                 </h3>
-                <span className="text-xs text-ink-3 num">
+                <span className="text-xs text-ink-3">
                   Paystack deposits and settlements log
                 </span>
               </div>
@@ -481,7 +521,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
               </button>
             </div>
 
-            <div className="overflow-y-auto flex-1 space-y-2.5 pr-1">
+            <div className="overflow-y-auto flex-1 p-5 space-y-2.5">
               {loadingTransfers ? (
                 <div className="py-8 text-center text-xs text-ink-3">
                   Loading transfer history...
@@ -496,17 +536,17 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                     key={txf.id}
                     className="p-3 bg-sunken rounded-xl border border-line space-y-1.5 text-xs"
                   >
-                    <div className="flex justify-between items-center">
-                      <span className="num font-bold text-ink">
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="num font-bold text-ink whitespace-nowrap">
                         +{formatCurrency(txf.amount, txf.currency)}
                       </span>
                       <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-xs num font-semibold ${
+                        className={`lg-tag num ${
                           txf.status === 'success'
-                            ? 'bg-pos-soft text-pos border border-line'
+                            ? 'lg-tag-pos'
                             : txf.status === 'pending'
-                            ? 'bg-warn-soft text-warn border border-line'
-                            : 'bg-neg-soft text-neg border border-line'
+                            ? 'lg-tag-warn'
+                            : 'lg-tag-neg'
                         }`}
                       >
                         {txf.status === 'success' ? (
@@ -519,12 +559,12 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                         {txf.status.toUpperCase()}
                       </span>
                     </div>
-                    <div className="flex justify-between items-center text-xs num text-ink-3">
+                    <div className="flex justify-between items-center text-xs num text-ink-3 gap-2">
                       <span className="truncate max-w-[200px]">Ref: {txf.paystackReference}</span>
-                      <span>{new Date(txf.createdAt).toLocaleString()}</span>
+                      <span className="whitespace-nowrap">{new Date(txf.createdAt).toLocaleString()}</span>
                     </div>
                     {txf.gatewayResponse && (
-                      <p className="text-xs text-ink-3 italic pt-0.5">
+                      <p className="text-xs text-ink-3 pt-0.5">
                         {txf.gatewayResponse}
                       </p>
                     )}
@@ -532,10 +572,15 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                       <div className="pt-1 text-right">
                         <button
                           type="button"
+                          disabled={verifyingRef === txf.paystackReference}
                           onClick={() => handleVerifySingleTransfer(txf.paystackReference)}
-                          className="text-xs text-pos hover:underline font-semibold"
+                          className="lg-btn lg-btn-ghost lg-btn-sm text-pos"
                         >
-                          Verify Payment Status
+                          {verifyingRef === txf.paystackReference
+                            ? 'Verifying...'
+                            : verifiedRef === txf.paystackReference
+                            ? 'Verified'
+                            : 'Verify Payment Status'}
                         </button>
                       </div>
                     )}
@@ -562,9 +607,18 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
 
       {/* User's Withdrawal Requests History Modal */}
       {showWithdrawalsList && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="lg-card w-full max-w-xl p-5 sm:p-6 space-y-4 max-h-[85vh] flex flex-col shadow-lg">
-            <div className="flex justify-between items-center border-b border-line pb-3">
+        <div
+          className="lg-scrim z-50 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowWithdrawalsList(false)}
+        >
+          <div
+            className="lg-sheet max-w-xl flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip" aria-hidden="true" />
+            <div className="flex justify-between items-center px-5 py-4 border-b border-line">
               <div>
                 <h3 className="t-card font-bold text-ink flex items-center gap-2">
                   <Clock className="w-4 h-4 text-warn" strokeWidth={1.7} />
@@ -584,7 +638,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
               </button>
             </div>
 
-            <div className="overflow-y-auto space-y-3 flex-1 pr-1">
+            <div className="overflow-y-auto p-5 space-y-3 flex-1">
               {loadingWithdrawals ? (
                 <div className="py-8 text-center text-xs text-ink-3">
                   Loading withdrawal records...
@@ -605,7 +659,7 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                     key={w.id}
                     className="p-3.5 bg-sunken rounded-xl border border-line space-y-2 text-xs"
                   >
-                    <div className="flex items-start justify-between">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
                         <span className="font-bold text-ink text-sm">
                           {w.goalName}
@@ -615,12 +669,12 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                         </div>
                       </div>
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs num font-semibold ${
+                        className={`lg-tag num ${
                           w.status === 'approved'
-                            ? 'bg-pos-soft text-pos'
+                            ? 'lg-tag-pos'
                             : w.status === 'rejected'
-                            ? 'bg-neg-soft text-neg'
-                            : 'bg-warn-soft text-warn'
+                            ? 'lg-tag-neg'
+                            : 'lg-tag-warn'
                         }`}
                       >
                         {w.status.toUpperCase()}
@@ -629,20 +683,20 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
 
                     <div className="grid grid-cols-3 gap-2 pt-2 border-t border-line num text-xs">
                       <div>
-                        <span className="text-ink-3 block">Requested:</span>
-                        <span className="font-semibold text-ink">
+                        <span className="text-ink-3 block">Requested</span>
+                        <span className="font-semibold text-ink whitespace-nowrap">
                           {formatCurrency(w.requestedAmount || w.vaultAmount, w.currency)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-ink-3 block">Fees ({w.isEarlyWithdrawal ? '12%' : '2%'}):</span>
-                        <span className="font-semibold text-neg">
+                        <span className="text-ink-3 block">Fees ({w.isEarlyWithdrawal ? '12%' : '2%'})</span>
+                        <span className="font-semibold text-neg whitespace-nowrap">
                           -{formatCurrency(w.feeAmount, w.currency)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-ink-3 block">Net Payout:</span>
-                        <span className="font-bold text-pos">
+                        <span className="text-ink-3 block">Net Payout</span>
+                        <span className="font-bold text-pos whitespace-nowrap">
                           {formatCurrency(w.netPayoutAmount, w.currency)}
                         </span>
                       </div>
@@ -650,8 +704,8 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
 
                     {w.remainingVaultBalance !== undefined && w.remainingVaultBalance > 0 && (
                       <div className="text-xs text-ink-3 num flex justify-between items-center pt-1 border-t border-line">
-                        <span>Remaining in Vault:</span>
-                        <span className="font-semibold text-ink">
+                        <span>Remaining in Vault</span>
+                        <span className="font-semibold text-ink whitespace-nowrap">
                           {formatCurrency(w.remainingVaultBalance, w.currency)}
                         </span>
                       </div>
@@ -669,6 +723,57 @@ export const GoalsPage: React.FC<GoalsPageProps> = ({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Goal Confirmation Sheet */}
+      {goalToDelete && (
+        <div
+          className="lg-scrim z-50 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isDeletingGoal && setGoalToDelete(null)}
+        >
+          <div
+            className="lg-sheet max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip" aria-hidden="true" />
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="t-card text-ink">Delete Savings Vault?</h3>
+                <p className="t-meta mt-1">
+                  Remove <strong className="text-ink">{goalToDelete.name}</strong>? Past recorded transactions will remain in your ledger.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGoalToDelete(null)}
+                disabled={isDeletingGoal}
+                className="lg-iconbtn shrink-0"
+                aria-label="Cancel deletion"
+              >
+                <X className="w-4 h-4" strokeWidth={1.7} />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setGoalToDelete(null)}
+                disabled={isDeletingGoal}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <HoldToConfirmButton
+                onConfirm={confirmDeleteGoal}
+                isLoading={isDeletingGoal}
+                label="Hold to Delete Vault"
+                holdingLabel="Keep holding..."
+                loadingLabel="Deleting..."
+              />
             </div>
           </div>
         </div>

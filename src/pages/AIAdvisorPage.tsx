@@ -32,6 +32,8 @@ import { api } from '../api/client';
 import { AIMessageQuota } from '../types';
 import { LiveVoiceModal } from '../components/Modals/LiveVoiceModal';
 import { FormattedMessage } from '../components/FormattedMessage';
+import { formatCurrency } from '../design/tokens';
+import { HeartLikeButton } from '../components/common/TactileControls';
 
 export interface AttachedFile {
   name: string;
@@ -121,6 +123,8 @@ export const AIAdvisorPage: React.FC = () => {
 
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [showLedgerSidebar, setShowLedgerSidebar] = useState<boolean>(false);
+  const [showResetConfirmModal, setShowResetConfirmModal] = useState<boolean>(false);
+  const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const [quota, setQuota] = useState<AIMessageQuota | null>(null);
 
   // Lock body scroll when ledger sidebar is active
@@ -201,6 +205,25 @@ export const AIAdvisorPage: React.FC = () => {
     } catch {}
     return [getInitialGreeting(profileName, currency)];
   });
+
+  const [likedMessageIds, setLikedMessageIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(`${storageKey}_likes`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleLikeMessage = (id: string) => {
+    setLikedMessageIds((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem(`${storageKey}_likes`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -348,16 +371,17 @@ export const AIAdvisorPage: React.FC = () => {
 
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    setComposerNotice(null);
     const remainingSlots = 2 - attachments.length;
     if (remainingSlots <= 0) {
-      alert('Maximum of 2 files, pictures, or documents allowed per prompt.');
+      setComposerNotice('Maximum of 2 files, pictures, or documents allowed per prompt.');
       return;
     }
 
     const filesToProcess = Array.from(files).slice(0, remainingSlots);
     filesToProcess.forEach((file) => {
       if (file.size > 8 * 1024 * 1024) {
-        alert(`"${file.name}" exceeds the 8MB limit.`);
+        setComposerNotice(`"${file.name}" exceeds the 8MB file limit.`);
         return;
       }
 
@@ -383,6 +407,7 @@ export const AIAdvisorPage: React.FC = () => {
 
   const removeAttachment = (index: number) => {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
+    setComposerNotice(null);
   };
 
   const handleSendMessage = async (customText?: string, forceSearch?: boolean) => {
@@ -390,9 +415,10 @@ export const AIAdvisorPage: React.FC = () => {
     if ((!textToSend && attachments.length === 0) || isLoading) return;
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      alert('Internet connection required. Fima AI requires an active internet connection to evaluate prompts. Your core financial ledgers and reports remain fully accessible offline.');
+      setComposerNotice('Internet connection required. Fima AI needs an active connection; your local ledgers remain available offline.');
       return;
     }
+    setComposerNotice(null);
 
     const shouldSearch = forceSearch !== undefined ? forceSearch : enableSearch;
     const sentAttachments = [...attachments];
@@ -597,13 +623,16 @@ export const AIAdvisorPage: React.FC = () => {
   };
 
   const handleResetConversation = () => {
-    if (confirm('Start a fresh conversation with Fima?')) {
-      const initial = getInitialGreeting(profileName, currency);
-      setMessages([initial]);
-      try {
-        localStorage.removeItem(storageKey);
-      } catch {}
-    }
+    setShowResetConfirmModal(true);
+  };
+
+  const executeResetConversation = () => {
+    const initial = getInitialGreeting(profileName, currency);
+    setMessages([initial]);
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {}
+    setShowResetConfirmModal(false);
   };
 
   const handleCopyMessage = (id: string, text: string) => {
@@ -643,27 +672,30 @@ export const AIAdvisorPage: React.FC = () => {
       {/* Top Header: Model Selector & Actions */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-line pb-3">
         {/* Model Selector */}
-        <div className="lg-seg self-start sm:self-auto">
+        <div className="lg-seg self-start sm:self-auto" role="tablist" aria-label="AI model tier">
           <button
             type="button"
+            role="tab"
+            aria-selected={selectedModel === 'gemini-3.1-flash-lite'}
             onClick={() => setSelectedModel('gemini-3.1-flash-lite')}
-            className={`lg-seg-btn ${selectedModel === 'gemini-3.1-flash-lite' ? 'active' : ''}`}
             title="Fast calculations & quick answers (Default)"
           >
             Fast
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={selectedModel === 'gemini-3.5-flash'}
             onClick={() => setSelectedModel('gemini-3.5-flash')}
-            className={`lg-seg-btn ${selectedModel === 'gemini-3.5-flash' ? 'active' : ''}`}
             title="Balanced reasoning & search"
           >
             Balanced
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={selectedModel === 'gemini-3.1-pro-preview'}
             onClick={() => setSelectedModel('gemini-3.1-pro-preview')}
-            className={`lg-seg-btn ${selectedModel === 'gemini-3.1-pro-preview' ? 'active' : ''}`}
             title="Deep strategic reasoning & complex financial math"
           >
             Deep
@@ -676,28 +708,24 @@ export const AIAdvisorPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setEnableSearch(!enableSearch)}
-            className={`lg-btn-quiet text-xs ${enableSearch ? 'border-accent text-accent bg-accent/10' : ''}`}
+            aria-pressed={enableSearch}
+            className={`lg-btn lg-btn-quiet lg-btn-sm ${enableSearch ? 'border-accent text-accent bg-accent-soft' : ''}`}
             title="Ground answers with live Google Search data"
           >
-            <Globe className={`w-3.5 h-3.5 ${enableSearch ? 'text-accent' : 'text-ink-muted'}`} />
+            <Globe className={`w-3.5 h-3.5 ${enableSearch ? 'text-accent' : 'text-ink-3'}`} strokeWidth={1.75} />
             <span>Search</span>
-            {enableSearch && (
-              <span className="lg-pill lg-pill-accent text-[9px] py-0 px-1 font-bold">
-                ON
-              </span>
-            )}
           </button>
 
           {/* Ledger Scope Drawer Trigger */}
           <button
             type="button"
             onClick={() => setShowLedgerSidebar(true)}
-            className="lg-btn-quiet text-xs"
+            className="lg-btn lg-btn-quiet lg-btn-sm"
             title="Inspect active ledger figures & metrics"
           >
             <Wallet className="w-3.5 h-3.5 text-accent" />
-            <span className="hidden md:inline font-mono-num num font-semibold">
-              {profileName} • {currency} {netBalance.toLocaleString()}
+            <span className="hidden md:inline font-mono-num num font-semibold whitespace-nowrap">
+              {profileName} • {formatCurrency(netBalance, currency)}
             </span>
             <span className="md:hidden">Ledger</span>
           </button>
@@ -706,7 +734,7 @@ export const AIAdvisorPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsLiveVoiceOpen(true)}
-            className="lg-btn-solid text-xs flex items-center space-x-1.5"
+            className="lg-btn lg-btn-solid lg-btn-sm"
             title="Start borderless voice dialogue with Fima"
           >
             <Mic className="w-3.5 h-3.5" />
@@ -717,7 +745,7 @@ export const AIAdvisorPage: React.FC = () => {
           <button
             type="button"
             onClick={handleResetConversation}
-            className="lg-btn-quiet p-2 text-ink-muted hover:text-ink"
+            className="lg-iconbtn"
             title="Start new conversation thread"
             aria-label="Start new conversation thread"
           >
@@ -727,21 +755,21 @@ export const AIAdvisorPage: React.FC = () => {
       </header>
 
       {/* Main Full-Width Advisor Window */}
-      <div className="w-full lg-card p-0 h-[calc(100vh-210px)] min-h-[580px] flex flex-col overflow-hidden relative">
+      <div className="w-full lg-card p-0 h-[calc(100dvh-185px)] min-h-[520px] flex flex-col overflow-hidden relative">
         {/* Messages Stream */}
         <div ref={scrollContainerRef} className="flex-1 overflow-y-auto scrollbar-thin">
           <div className="max-w-4xl mx-auto w-full px-4 sm:px-8 py-6 space-y-6">
             {/* Hero Greeting (Rendered when fresh) */}
             {messages.length <= 1 && (
               <div className="pt-4 pb-6 text-center max-w-2xl mx-auto space-y-4 animate-in fade-in duration-300">
-                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-accent/15 text-accent">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-accent-soft text-accent">
                   <Sparkles className="w-6 h-6" />
                 </div>
                 <div>
                   <h2 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-ink">
                     Hello, {user?.name?.split(' ')[0] || profileName}
                   </h2>
-                  <p className="text-xs sm:text-sm text-ink-muted mt-1">
+                  <p className="text-xs sm:text-sm text-ink-3 mt-1">
                     How can I assist with your finances or strategic planning today?
                   </p>
                 </div>
@@ -758,20 +786,20 @@ export const AIAdvisorPage: React.FC = () => {
                           if (qp.enableSearch) setEnableSearch(true);
                           handleSendMessage(qp.prompt, qp.enableSearch);
                         }}
-                        className="p-4 rounded-xl border border-line bg-sunken hover:border-ink/20 transition-all group text-left"
+                        className="p-4 rounded-xl border border-line bg-sunken hover:border-line-strong transition-all group text-left"
                       >
                         <div className="flex items-center justify-between mb-1.5">
                           <div className="flex items-center space-x-2">
-                            <div className="p-1.5 rounded-lg bg-accent/15 text-accent">
+                            <div className="p-1.5 rounded-lg bg-accent-soft text-accent">
                               <Icon className="w-4 h-4" />
                             </div>
                             <span className="text-xs font-bold text-ink group-hover:underline">
                               {qp.title}
                             </span>
                           </div>
-                          <ArrowRight className="w-3.5 h-3.5 text-ink-muted group-hover:text-ink transition-colors" />
+                          <ArrowRight className="w-3.5 h-3.5 text-ink-3 group-hover:text-ink transition-colors" />
                         </div>
-                        <p className="text-[11px] text-ink-muted line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-ink-3 line-clamp-2 leading-relaxed">
                           {qp.prompt}
                         </p>
                       </button>
@@ -796,12 +824,12 @@ export const AIAdvisorPage: React.FC = () => {
                     <div className="max-w-[85%] sm:max-w-[75%] space-y-1.5 flex flex-col items-end">
                       {isEditing ? (
                         <div className="w-full sm:w-[480px] max-w-full bg-surface border border-accent rounded-2xl p-4 shadow-lg space-y-3">
-                          <div className="flex items-center justify-between text-xs text-ink-muted">
+                          <div className="flex items-center justify-between text-xs text-ink-3">
                             <span className="font-semibold text-accent flex items-center space-x-1.5">
                               <Pencil className="w-3.5 h-3.5" />
                               <span>Edit Prompt</span>
                             </span>
-                            <span className="text-[10px] font-mono-num opacity-70">Esc to cancel</span>
+                            <span className="text-xs text-ink-3">Esc to cancel</span>
                           </div>
                           <textarea
                             ref={editInputRef}
@@ -824,7 +852,7 @@ export const AIAdvisorPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="lg-btn-quiet text-xs"
+                              className="lg-btn lg-btn-quiet lg-btn-sm"
                             >
                               Cancel
                             </button>
@@ -832,22 +860,22 @@ export const AIAdvisorPage: React.FC = () => {
                               type="button"
                               onClick={() => handleSaveEdit(msg.id)}
                               disabled={!editText.trim() || isLoading}
-                              className="lg-btn-solid text-xs"
+                              className="lg-btn lg-btn-solid lg-btn-sm"
                             >
-                              <Send className="w-3 h-3" />
+                              <Send className="w-3.5 h-3.5" />
                               <span>Update &amp; Send</span>
                             </button>
                           </div>
                         </div>
                       ) : (
                         <>
-                          <div className="w-full rounded-2xl rounded-tr-xs bg-ink text-canvas px-4 py-3 text-xs sm:text-sm leading-relaxed shadow-xs space-y-2">
+                          <div className="w-full rounded-2xl rounded-tr-xs bg-solid text-on-solid px-4 py-3 text-xs sm:text-sm leading-relaxed shadow-xs space-y-2">
                             {msg.attachments && msg.attachments.length > 0 && (
                               <div className="flex flex-wrap gap-2 pb-1">
                                 {msg.attachments.map((att, attIdx) => (
                                   <div
                                     key={attIdx}
-                                    className="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg bg-canvas/15 text-inherit border border-canvas/20"
+                                    className="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg bg-on-solid/15 text-inherit border border-on-solid/20"
                                   >
                                     {att.type.startsWith('image/') ? (
                                       <img
@@ -856,14 +884,14 @@ export const AIAdvisorPage: React.FC = () => {
                                         className="w-7 h-7 object-cover rounded"
                                       />
                                     ) : (
-                                      <FileText className="w-4 h-4 shrink-0 text-canvas" />
+                                      <FileText className="w-4 h-4 shrink-0 text-on-solid" />
                                     )}
                                     <div className="flex flex-col min-w-0 max-w-[140px]">
-                                      <span className="text-[11px] font-semibold truncate leading-tight">
+                                      <span className="text-xs font-semibold truncate leading-tight">
                                         {att.name}
                                       </span>
                                       {att.size && (
-                                        <span className="text-[9px] opacity-70 font-mono-num num">
+                                        <span className="text-xs opacity-75 font-mono-num num">
                                           {(att.size / 1024).toFixed(0)} KB
                                         </span>
                                       )}
@@ -873,7 +901,7 @@ export const AIAdvisorPage: React.FC = () => {
                               </div>
                             )}
                             <p className="whitespace-pre-wrap">{msg.content}</p>
-                            <div className="text-[10px] text-canvas/60 text-right mt-1 font-mono-num num">
+                            <div className="text-xs text-on-solid/70 text-right mt-1 font-mono-num num">
                               {msg.timestamp}
                             </div>
                           </div>
@@ -882,7 +910,7 @@ export const AIAdvisorPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleCopyMessage(msg.id, msg.content)}
-                              className="p-1 text-ink-muted hover:text-ink transition-colors"
+                              className="p-2 text-ink-3 hover:text-ink transition-colors rounded-lg"
                               title="Copy prompt"
                               aria-label="Copy prompt"
                             >
@@ -896,7 +924,7 @@ export const AIAdvisorPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => startEditPrompt(msg)}
-                              className="p-1 text-ink-muted hover:text-accent transition-colors"
+                              className="p-2 text-ink-3 hover:text-accent transition-colors rounded-lg"
                               title="Edit prompt"
                               aria-label="Edit prompt"
                             >
@@ -917,13 +945,13 @@ export const AIAdvisorPage: React.FC = () => {
                   className="flex items-start space-x-3 sm:space-x-4 max-w-full animate-in fade-in duration-200"
                 >
                   {/* Fima Sparkle Avatar */}
-                  <div className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center shrink-0 mt-0.5 border border-accent/20">
+                  <div className="w-8 h-8 rounded-full bg-accent-soft text-accent flex items-center justify-center shrink-0 mt-0.5 border border-line">
                     <Sparkles className="w-4 h-4" />
                   </div>
 
                   {/* Fima Content Presentation */}
                   <div className="flex-1 space-y-2 overflow-hidden">
-                    <div className="flex items-center space-x-2 text-[11px] text-ink-muted">
+                    <div className="flex items-center space-x-2 text-xs text-ink-3">
                       <span className="font-bold text-ink">Fima</span>
                       <span>•</span>
                       <span className="font-mono-num num">{msg.timestamp}</span>
@@ -936,7 +964,7 @@ export const AIAdvisorPage: React.FC = () => {
                     {/* Search Queries */}
                     {msg.searchQueries && msg.searchQueries.length > 0 && (
                       <div className="pt-2 border-t border-line space-y-1.5">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-ink-muted flex items-center space-x-1">
+                        <span className="t-eyebrow flex items-center space-x-1">
                           <Search className="w-3 h-3 text-accent" />
                           <span>Web Grounding Inquiries:</span>
                         </span>
@@ -944,7 +972,7 @@ export const AIAdvisorPage: React.FC = () => {
                           {msg.searchQueries.map((q, idx) => (
                             <span
                               key={idx}
-                              className="lg-pill lg-pill-accent text-[11px] font-mono-num"
+                              className="lg-tag lg-tag-accent"
                             >
                               "{q}"
                             </span>
@@ -956,7 +984,7 @@ export const AIAdvisorPage: React.FC = () => {
                     {/* Grounded Sources */}
                     {msg.groundingSources && msg.groundingSources.length > 0 && (
                       <div className="pt-2 border-t border-line space-y-1.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-accent flex items-center space-x-1">
+                        <span className="t-eyebrow text-accent flex items-center space-x-1">
                           <Globe className="w-3 h-3" />
                           <span>Grounded Sources:</span>
                         </span>
@@ -972,7 +1000,7 @@ export const AIAdvisorPage: React.FC = () => {
                               <span className="truncate pr-2 font-medium group-hover:underline">
                                 {src.title || src.uri}
                               </span>
-                              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-ink-muted" />
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0 text-ink-3" />
                             </a>
                           ))}
                         </div>
@@ -984,16 +1012,16 @@ export const AIAdvisorPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleToggleSpeak(msg.id, msg.content)}
-                        className={`px-2.5 py-1 rounded-lg text-xs flex items-center space-x-1 transition-colors ${
+                        className={`px-3 py-1.5 rounded-lg text-xs flex items-center space-x-1.5 transition-colors ${
                           speakingMessageId === msg.id
-                            ? 'text-accent bg-accent/15 font-semibold'
-                            : 'text-ink-muted hover:text-ink hover:bg-sunken'
+                            ? 'text-accent bg-accent-soft font-semibold'
+                            : 'text-ink-3 hover:text-ink hover:bg-sunken'
                         }`}
                         title={speakingMessageId === msg.id ? 'Stop audio playback' : 'Read aloud'}
                       >
                         {speakingMessageId === msg.id ? (
                           <>
-                            <VolumeX className="w-3.5 h-3.5 text-accent animate-pulse" />
+                            <VolumeX className="w-3.5 h-3.5 text-accent" />
                             <span>Stop</span>
                           </>
                         ) : (
@@ -1007,21 +1035,28 @@ export const AIAdvisorPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleCopyMessage(msg.id, msg.content)}
-                        className="px-2.5 py-1 rounded-lg text-xs text-ink-muted hover:text-ink hover:bg-sunken flex items-center space-x-1 transition-colors"
+                        className="px-3 py-1.5 rounded-lg text-xs text-ink-3 hover:text-ink hover:bg-sunken flex items-center space-x-1.5 transition-colors"
                         title="Copy answer"
                       >
                         {copiedId === msg.id ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-pos" />
+                            <Check className="w-3.5 h-3.5 text-pos" strokeWidth={1.75} />
                             <span className="text-pos font-semibold">Copied</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5" />
+                            <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
                             <span>Copy</span>
                           </>
                         )}
                       </button>
+
+                      {msg.id !== 'fima-welcome' && (
+                        <HeartLikeButton
+                          liked={Boolean(likedMessageIds[msg.id])}
+                          onToggle={() => toggleLikeMessage(msg.id)}
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1031,11 +1066,11 @@ export const AIAdvisorPage: React.FC = () => {
             {/* Thinking / Loading State */}
             {isLoading && (
               <div className="flex items-start space-x-3 sm:space-x-4 animate-in fade-in duration-200">
-                <div className="w-8 h-8 rounded-full bg-accent/15 text-accent flex items-center justify-center shrink-0 mt-0.5 border border-accent/20">
+                <div className="w-8 h-8 rounded-full bg-accent-soft text-accent flex items-center justify-center shrink-0 mt-0.5 border border-line">
                   <Sparkles className="w-4 h-4 animate-spin" />
                 </div>
                 <div className="space-y-1.5 py-1">
-                  <div className="flex items-center space-x-2 text-xs text-ink-muted">
+                  <div className="flex items-center space-x-2 text-xs text-ink-3">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent" />
                     <span>
                       {enableSearch
@@ -1087,17 +1122,30 @@ export const AIAdvisorPage: React.FC = () => {
                 : 'border-line focus-within:border-ink/40'
             }`}
           >
+            {/* Inline Composer Notice */}
+            {composerNotice && (
+              <div className="p-2.5 rounded-xl bg-warn-soft border border-line text-warn text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{composerNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setComposerNotice(null)}
+                  className="p-1 text-warn hover:opacity-75"
+                  aria-label="Dismiss notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Quota limit warning banner */}
             {quota && quota.remainingMessages <= 0 && (
-              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 text-xs flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    <strong>Profile Limit Reached:</strong> 40 messages limit reached. Automatically resets 4 hours later.
-                  </span>
-                </div>
-                <span className="text-[11px] font-mono-num num font-semibold">
-                  Cooldown active
+              <div className="p-2.5 rounded-xl bg-warn-soft border border-line text-warn text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>
+                  <strong>Profile Limit Reached:</strong> 40 messages limit reached. Automatically resets 4 hours later.
                 </span>
               </div>
             )}
@@ -1120,24 +1168,24 @@ export const AIAdvisorPage: React.FC = () => {
                       <FileText className="w-4 h-4 text-accent shrink-0" />
                     )}
                     <div className="flex flex-col min-w-0 max-w-[130px]">
-                      <span className="truncate text-[11px] font-semibold text-ink">
+                      <span className="truncate text-xs font-semibold text-ink">
                         {att.name}
                       </span>
-                      <span className="text-[9px] text-ink-muted font-mono-num num">
+                      <span className="text-xs text-ink-3 font-mono-num num">
                         {att.size ? `${(att.size / 1024).toFixed(0)} KB` : 'File'}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => removeAttachment(idx)}
-                      className="p-1 rounded text-ink-muted hover:text-neg"
+                      className="p-1 rounded text-ink-3 hover:text-neg"
                       title="Remove attachment"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
-                <span className="text-[10px] text-ink-muted self-center px-1 font-mono-num num">
+                <span className="text-xs text-ink-3 self-center px-1 font-mono-num num">
                   {attachments.length}/2 attached
                 </span>
               </div>
@@ -1145,8 +1193,8 @@ export const AIAdvisorPage: React.FC = () => {
 
             {/* Offline Guard Banner */}
             {!isOnline && (
-              <div className="mb-2 p-2.5 rounded-lg bg-surface-2 border border-line flex items-center gap-2.5 text-xs text-ink-2">
-                <WifiOff className="w-4 h-4 text-amber-500 shrink-0" />
+              <div className="mb-2 p-2.5 rounded-lg bg-sunken border border-line flex items-center gap-2.5 text-xs text-ink-2">
+                <WifiOff className="w-4 h-4 text-warn shrink-0" />
                 <span>
                   <strong className="text-ink font-medium">Internet Required for Fima AI</strong> — Please connect to the internet to consult Fima. Past conversations and offline financial ledgers remain available.
                 </span>
@@ -1175,14 +1223,14 @@ export const AIAdvisorPage: React.FC = () => {
                   ? 'Add your question or instructions for attached files...'
                   : 'Ask Fima: budget analysis, debt strategy, savings planning, or economic questions...'
               }
-              className="w-full bg-transparent text-xs sm:text-sm text-ink placeholder-ink-muted resize-none outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed leading-relaxed px-1"
+              className="w-full bg-transparent text-xs sm:text-sm text-ink placeholder:text-ink-3 resize-none outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed leading-relaxed px-1"
             />
 
             {/* Controls Bar Inside Capsule */}
             <div className="flex items-center justify-between pt-1 border-t border-line">
-              <div className="flex items-center space-x-2 text-xs text-ink-muted">
+              <div className="flex items-center space-x-2 text-xs text-ink-3">
                 {enableSearch && (
-                  <span className="lg-pill lg-pill-accent text-[10px] py-0 px-1.5 font-semibold">
+                  <span className="lg-tag lg-tag-accent">
                     <Globe className="w-3 h-3 mr-1 inline" />
                     Search On
                   </span>
@@ -1195,7 +1243,7 @@ export const AIAdvisorPage: React.FC = () => {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={!isOnline || attachments.length >= 2 || isLoading || (quota !== null && quota.remainingMessages <= 0)}
-                  className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-surface transition-colors disabled:opacity-30"
+                  className="lg-iconbtn disabled:opacity-30"
                   title="Attach documents or pictures (Max 2)"
                   aria-label="Attach documents or pictures"
                 >
@@ -1206,7 +1254,7 @@ export const AIAdvisorPage: React.FC = () => {
                   type="button"
                   onClick={() => setIsLiveVoiceOpen(true)}
                   disabled={!isOnline}
-                  className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-surface transition-colors disabled:opacity-30"
+                  className="lg-iconbtn disabled:opacity-30"
                   title={!isOnline ? "Fima Voice requires an active internet connection" : "Speak with Fima in voice mode"}
                   aria-label="Speak with Fima in voice mode"
                 >
@@ -1217,7 +1265,7 @@ export const AIAdvisorPage: React.FC = () => {
                   type="button"
                   onClick={() => handleSendMessage()}
                   disabled={!isOnline || (!inputPrompt.trim() && attachments.length === 0) || isLoading || (quota !== null && quota.remainingMessages <= 0)}
-                  className="lg-btn-solid text-xs p-2 sm:px-3 sm:py-2 disabled:opacity-40"
+                  className="lg-btn lg-btn-solid lg-btn-sm disabled:opacity-40"
                   title={!isOnline ? "Internet connection required" : "Send prompt"}
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -1227,9 +1275,9 @@ export const AIAdvisorPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-ink-muted px-2 pt-1.5">
-            <span className="text-[10px]">Max 2 attachments (PDF, images, docs, CSV)</span>
-            <span className="text-[10px] text-right truncate">Fima is an AI financial assistant. Verify financial decisions.</span>
+          <div className="flex items-center justify-between gap-3 text-xs text-ink-3 px-2 pt-1.5">
+            <span>Max 2 attachments (PDF, images, docs, CSV)</span>
+            <span className="text-right truncate">Fima is an AI financial assistant. Verify financial decisions.</span>
           </div>
         </div>
       </div>
@@ -1245,14 +1293,14 @@ export const AIAdvisorPage: React.FC = () => {
           <aside className="relative z-10 w-full max-w-md bg-surface h-full shadow-2xl p-6 overflow-y-auto space-y-5 animate-in slide-in-from-right duration-200 border-l border-line">
             <div className="flex items-center justify-between pb-3 border-b border-line">
               <div className="flex items-center space-x-2">
-                <div className="p-1.5 rounded-lg bg-accent/15 text-accent">
+                <div className="p-1.5 rounded-lg bg-accent-soft text-accent">
                   <Wallet className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-display font-bold text-sm text-ink">
                     Live Ledger Scope
                   </h3>
-                  <span className="text-xs text-ink-muted">
+                  <span className="text-xs text-ink-3">
                     {profileName} ({currency})
                   </span>
                 </div>
@@ -1260,7 +1308,7 @@ export const AIAdvisorPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowLedgerSidebar(false)}
-                className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-sunken"
+                className="lg-iconbtn"
                 aria-label="Close drawer"
               >
                 <X className="w-4 h-4" />
@@ -1269,39 +1317,39 @@ export const AIAdvisorPage: React.FC = () => {
 
             {/* Financial Metrics */}
             <div className="space-y-2.5 text-xs font-mono-num num bg-sunken p-4 rounded-xl border border-line">
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Net Balance:</span>
-                <span className={`font-bold text-sm ${netBalance >= 0 ? 'text-pos' : 'text-neg'}`}>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Net Balance:</span>
+                <span className={`font-bold text-sm whitespace-nowrap ${netBalance >= 0 ? 'text-pos' : 'text-neg'}`}>
                   {currency} {netBalance.toLocaleString()}
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Month Income:</span>
-                <span className="font-semibold text-pos">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Month Income:</span>
+                <span className="font-semibold text-pos whitespace-nowrap">
                   +{currency} {monthIncome.toLocaleString()}
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Month Expenses:</span>
-                <span className="font-semibold text-neg">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Month Expenses:</span>
+                <span className="font-semibold text-neg whitespace-nowrap">
                   -{currency} {monthExpense.toLocaleString()}
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Savings Rate:</span>
-                <span className="font-semibold text-ink">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Savings Rate:</span>
+                <span className="font-semibold text-ink whitespace-nowrap">
                   {savingsRate}%
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Savings Vaults:</span>
-                <span className="font-semibold text-ink">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Savings Vaults:</span>
+                <span className="font-semibold text-ink whitespace-nowrap">
                   {goals.length} goals ({currency} {totalSavedInGoals.toLocaleString()})
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-ink-muted font-normal">Debts Balance:</span>
-                <span className="font-semibold text-neg">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-ink-3 font-normal">Debts Balance:</span>
+                <span className="font-semibold text-neg whitespace-nowrap">
                   {currency} {totalIOwe.toLocaleString()}
                 </span>
               </div>
@@ -1309,7 +1357,7 @@ export const AIAdvisorPage: React.FC = () => {
 
             {/* Quick Inquiries */}
             <div className="space-y-3">
-              <span className="text-xs font-bold text-ink block uppercase tracking-wider">
+              <span className="t-eyebrow block">
                 Suggested Financial Audits
               </span>
               <div className="space-y-2">
@@ -1322,12 +1370,12 @@ export const AIAdvisorPage: React.FC = () => {
                       if (qp.enableSearch) setEnableSearch(true);
                       handleSendMessage(qp.prompt, qp.enableSearch);
                     }}
-                    className="w-full text-left p-3 rounded-xl border border-line bg-sunken hover:border-ink/20 transition-all group"
+                    className="w-full text-left p-3 rounded-xl border border-line bg-sunken hover:border-line-strong transition-all group"
                   >
                     <div className="text-xs font-bold text-ink group-hover:underline">
                       {qp.title}
                     </div>
-                    <p className="text-[11px] text-ink-muted line-clamp-2 mt-0.5">
+                    <p className="text-xs text-ink-3 line-clamp-2 mt-0.5">
                       {qp.prompt}
                     </p>
                   </button>
@@ -1336,12 +1384,12 @@ export const AIAdvisorPage: React.FC = () => {
             </div>
 
             {/* Voice Mode Callout */}
-            <div className="p-4 rounded-xl bg-accent/10 border border-accent/20 space-y-2">
+            <div className="p-4 rounded-xl bg-accent-soft border border-line space-y-2">
               <div className="flex items-center space-x-2 text-ink font-bold text-xs">
                 <Mic className="w-4 h-4 text-accent" />
                 <span>Switch to Voice Fima</span>
               </div>
-              <p className="text-[11px] text-ink-muted leading-relaxed">
+              <p className="text-xs text-ink-3 leading-relaxed">
                 Connect hands-free with an immersive full-screen voice dialogue.
               </p>
               <button
@@ -1350,12 +1398,57 @@ export const AIAdvisorPage: React.FC = () => {
                   setShowLedgerSidebar(false);
                   setIsLiveVoiceOpen(true);
                 }}
-                className="w-full py-2 rounded-xl lg-btn-solid text-xs"
+                className="w-full lg-btn lg-btn-solid lg-btn-sm"
               >
                 Launch Voice Session
               </button>
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* Reset Conversation Confirmation Modal */}
+      {showResetConfirmModal && (
+        <div
+          className="lg-scrim"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowResetConfirmModal(false)}
+        >
+          <div className="lg-sheet p-5 sm:p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-sheet-grip" />
+            <div className="flex items-start space-x-3">
+              <div className="p-2.5 rounded-xl bg-accent-soft text-accent border border-line shrink-0">
+                <RotateCcw className="w-5 h-5" strokeWidth={1.8} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-ink">
+                  Start a fresh conversation?
+                </h3>
+                <p className="text-xs text-ink-3 leading-relaxed">
+                  Clears the current thread with Fima so you can begin a fresh financial inquiry for {profileName}.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-line">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirmModal(false)}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeResetConversation}
+                className="lg-btn lg-btn-solid lg-btn-sm"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Start Fresh</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

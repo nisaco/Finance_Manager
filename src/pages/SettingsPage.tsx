@@ -46,6 +46,12 @@ import {
   registerBiometrics,
   disableBiometrics,
 } from '../services/biometrics';
+import {
+  BouncySwitch,
+  HoldToConfirmButton,
+  SpinnerCheckButton,
+  WhyDisabledButton,
+} from '../components/common/TactileControls';
 
 interface SettingsPageProps {
   onOpenAuditLogs: () => void;
@@ -71,6 +77,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
+  const [showRestoreConfirmModal, setShowRestoreConfirmModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [isResettingBalance, setIsResettingBalance] = useState(false);
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
@@ -101,6 +108,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [gbpRate, setGbpRate] = useState(rates?.GBP?.toString() || '19.8');
   const [ngnRate, setNgnRate] = useState(rates?.NGN?.toString() || '0.01');
   const [isSavingRates, setIsSavingRates] = useState(false);
+  const [ratesSaveStatus, setRatesSaveStatus] = useState<'idle' | 'loading' | 'success'>('idle');
 
   // Keep rate inputs in sync when active profile changes
   useEffect(() => {
@@ -128,6 +136,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [offlinePinInput, setOfflinePinInput] = useState('');
   const [confirmOfflinePinInput, setConfirmOfflinePinInput] = useState('');
   const [isSavingOfflinePin, setIsSavingOfflinePin] = useState(false);
+  const [pinSaveStatus, setPinSaveStatus] = useState<'idle' | 'loading' | 'success'>('idle');
   const [hasConfiguredOfflinePin, setHasConfiguredOfflinePin] = useState(() => {
     return user?.id ? hasOfflinePin(user.id) || Boolean(user.hasOfflinePin) : false;
   });
@@ -188,6 +197,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
 
     setIsSavingOfflinePin(true);
+    setPinSaveStatus('loading');
     try {
       const hash = await saveOfflinePin(user.id, cleanPin);
       if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -200,11 +210,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       } else {
         notify('Offline PIN saved locally on this device', 'info');
       }
-      setHasConfiguredOfflinePin(true);
-      setOfflinePinInput('');
-      setConfirmOfflinePinInput('');
-      setShowChangePinForm(false);
+      setPinSaveStatus('success');
+      setTimeout(() => {
+        setPinSaveStatus('idle');
+        setHasConfiguredOfflinePin(true);
+        setOfflinePinInput('');
+        setConfirmOfflinePinInput('');
+        setShowChangePinForm(false);
+      }, 650);
     } catch (err: any) {
+      setPinSaveStatus('idle');
       notify(err.message || 'Failed to save offline PIN', 'error');
     } finally {
       setIsSavingOfflinePin(false);
@@ -248,6 +263,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
     if (!activeProfile) return;
     setIsSavingRates(true);
+    setRatesSaveStatus('loading');
     try {
       await api.updateRates(activeProfile.id, {
         USD: parseFloat(usdRate),
@@ -256,9 +272,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         NGN: parseFloat(ngnRate),
         GHS: 1.0,
       });
+      setRatesSaveStatus('success');
+      setTimeout(() => setRatesSaveStatus('idle'), 1400);
       notify('Exchange rates updated successfully');
       await refreshData();
     } catch (err: any) {
+      setRatesSaveStatus('idle');
       notify(err.message || 'Failed to update rates', 'error');
     } finally {
       setIsSavingRates(false);
@@ -313,16 +332,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const handleRestoreBackup = async () => {
+  const handleRestoreBackup = () => {
     if (!restoreJson.trim()) return;
-    if (!confirm('Warning: Restoring backup will overwrite current data. Proceed?')) return;
+    setShowRestoreConfirmModal(true);
+  };
 
+  const executeRestoreBackup = async () => {
+    if (!restoreJson.trim()) return;
     setIsRestoring(true);
     try {
       const parsed = JSON.parse(restoreJson);
       await api.restoreBackup(parsed);
       notify('Ledger data restored successfully');
       setRestoreJson('');
+      setShowRestoreConfirmModal(false);
       await refreshData();
     } catch (err: any) {
       notify(err.message || 'Restore failed (invalid JSON format)', 'error');
@@ -365,7 +388,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <h2 className="text-sm font-bold text-ink font-display">
                     @{user.username}
                   </h2>
-                  <span className={`lg-tag text-[9px] ${isAdmin ? 'lg-tag-accent' : ''}`}>
+                  <span className={`lg-tag ${isAdmin ? 'lg-tag-accent' : ''}`}>
                     {user.role === 'admin' ? 'Super Admin' : 'Member'}
                   </span>
                 </div>
@@ -440,13 +463,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {isAdmin && onOpenAdminModal && (
         <div className="lg-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-accent/40 bg-accent-soft">
           <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 rounded-xl bg-accent text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-accent text-on-solid flex items-center justify-center shrink-0">
               <Crown className="w-4 h-4" strokeWidth={1.8} />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-ink">Admin Console</h3>
-                <span className="lg-tag lg-tag-accent text-[9px]">Owner</span>
+                <span className="lg-tag lg-tag-accent">Owner</span>
               </div>
               <p className="text-xs text-ink-3">
                 Vault payouts, 2% standard fees, platform exchange rates &amp; user management.
@@ -469,40 +492,43 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       <div className="lg-card p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div className="flex items-center space-x-2">
-            <Palette className="w-4 h-4 text-accent" strokeWidth={1.8} />
+            <Palette className="w-4 h-4 text-accent" strokeWidth={1.75} />
             <h2 className="text-sm font-bold text-ink">Interface Appearance</h2>
           </div>
-          <span className="text-xs font-mono-num text-ink-3">
-            Current: <strong className="text-ink uppercase">{theme}</strong>
-          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-ink uppercase tracking-wider mb-1.5 font-mono-num">
+            <label className="block t-eyebrow mb-1.5">
               Theme Mode
             </label>
-            <div className="lg-seg">
+            <div className="lg-seg" role="tablist" aria-label="Theme mode">
               <button
                 type="button"
+                role="tab"
+                aria-selected={theme === 'light'}
                 onClick={() => setTheme('light')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${theme === 'light' ? 'active' : ''}`}
+                className="flex items-center justify-center space-x-1.5"
               >
                 <Sun className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>Light</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={theme === 'dark'}
                 onClick={() => setTheme('dark')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${theme === 'dark' ? 'active' : ''}`}
+                className="flex items-center justify-center space-x-1.5"
               >
                 <Moon className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>Dark</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={theme === 'system'}
                 onClick={() => setTheme('system')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${theme === 'system' ? 'active' : ''}`}
+                className="flex items-center justify-center space-x-1.5"
               >
                 <Monitor className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>System</span>
@@ -511,22 +537,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-ink uppercase tracking-wider mb-1.5 font-mono-num">
+            <label className="block t-eyebrow mb-1.5">
               Layout Density
             </label>
-            <div className="lg-seg">
+            <div className="lg-seg" role="tablist" aria-label="Layout density">
               <button
                 type="button"
+                role="tab"
+                aria-selected={uiDensity === 'standard'}
                 onClick={() => setUiDensity('standard')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${uiDensity === 'standard' ? 'active' : ''}`}
+                className="flex items-center justify-center space-x-1.5"
               >
                 <Sliders className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>Standard</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={uiDensity === 'compact'}
                 onClick={() => setUiDensity('compact')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${uiDensity === 'compact' ? 'active' : ''}`}
+                className="flex items-center justify-center space-x-1.5"
               >
                 <Sliders className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>Compact</span>
@@ -545,29 +575,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               Financial Cycles &amp; Net Balance Reset
             </h2>
           </div>
-          <span className="text-xs font-mono-num text-ink-3">
-            Cycle: <strong className="text-ink">{summary?.cycleMonth || 'Current Month'}</strong>
+          <span className="text-xs text-ink-3">
+            Cycle: <strong className="text-ink num">{summary?.cycleMonth || 'Current Month'}</strong>
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-3.5 rounded-xl border border-line bg-sunken space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-ink-3 font-semibold uppercase tracking-wider font-mono-num">
+              <span className="t-eyebrow">
                 Active Net Balance
               </span>
-              <span className="lg-tag lg-tag-pos text-[9px]">
+              <span className="lg-tag lg-tag-pos">
                 {activeProfile?.autoMonthlyReset !== false ? 'Monthly' : 'All-Time'}
               </span>
             </div>
 
-            <div className="text-xl font-bold font-mono-num num text-ink">
+            <div className="text-xl font-bold font-mono-num num text-ink whitespace-nowrap">
               {formatCurrency(summary?.netBalance ?? 0, activeProfile?.displayCurrency || 'GHS')}
             </div>
 
-            <div className="pt-2 border-t border-line flex items-center justify-between text-xs text-ink-3">
+            <div className="pt-2 border-t border-line flex items-center justify-between gap-2 text-xs text-ink-3">
               <span>All-Time Cumulative:</span>
-              <span className="font-mono-num num font-bold text-ink">
+              <span className="font-mono-num num font-bold text-ink whitespace-nowrap">
                 {formatCurrency(summary?.allTimeNetBalance ?? summary?.netBalance ?? 0, activeProfile?.displayCurrency || 'GHS')}
               </span>
             </div>
@@ -576,7 +606,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="p-3.5 rounded-xl border border-line bg-sunken flex flex-col justify-between space-y-3">
             <div className="space-y-1 text-xs">
               <div className="font-bold text-ink">Start a Fresh Cycle</div>
-              <p className="text-[11px] text-ink-3">
+              <p className="text-xs text-ink-3 leading-relaxed">
                 Resets active dashboard balance to 0.00. Completed transactions remain permanently archived in <strong>Monthly History</strong>. Vaults &amp; debts never reset.
               </p>
             </div>
@@ -588,7 +618,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 disabled={isResettingBalance}
                 className="lg-btn lg-btn-solid text-xs"
               >
-                <RotateCcw className="w-3 h-3" strokeWidth={1.8} />
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.8} />
                 <span>{isResettingBalance ? 'Resetting...' : 'Reset Net Balance'}</span>
               </button>
 
@@ -598,7 +628,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   onClick={onNavigateToHistory}
                   className="lg-btn lg-btn-quiet text-xs"
                 >
-                  <History className="w-3 h-3" strokeWidth={1.8} />
+                  <History className="w-3.5 h-3.5" strokeWidth={1.8} />
                   <span>View History</span>
                 </button>
               )}
@@ -610,20 +640,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="p-3 rounded-xl border border-line bg-sunken flex items-center justify-between gap-3 text-xs">
           <div>
             <div className="font-bold text-ink">Automatic Monthly Rollover</div>
-            <p className="text-[11px] text-ink-3">
+            <p className="text-xs text-ink-3">
               Automatically starts a fresh 0.00 cycle on the 1st of every month.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleAutoMonthlyReset}
-            className={`lg-btn text-xs shrink-0 ${
-              activeProfile?.autoMonthlyReset !== false ? 'lg-btn-solid' : 'lg-btn-quiet'
-            }`}
-          >
-            {activeProfile?.autoMonthlyReset !== false ? 'Enabled' : 'Disabled'}
-          </button>
+          <BouncySwitch
+            checked={activeProfile?.autoMonthlyReset !== false}
+            onChange={handleToggleAutoMonthlyReset}
+            ariaLabel="Toggle automatic monthly rollover"
+          />
         </div>
       </div>
 
@@ -660,19 +686,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               >
                 <div className="flex items-center space-x-2.5 min-w-0">
                   <span
-                    className="w-3 h-3 rounded-full shrink-0 shadow-xs"
+                    className="w-3.5 h-3.5 rounded-[4px] shrink-0 border border-line-strong"
                     style={{ backgroundColor: p.color || 'var(--lg-ink)' }}
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-bold text-ink truncate">{p.name}</span>
-                      <span className="lg-tag text-[9px] uppercase font-mono-num">{p.type || 'personal'}</span>
-                      <span className="lg-tag text-[9px] font-mono-num font-bold">{p.displayCurrency}</span>
+                      <span className="lg-tag uppercase">{p.type || 'personal'}</span>
+                      <span className="lg-tag num font-bold">{p.displayCurrency}</span>
                       {p.isLocked && (
-                        <span className={`inline-flex items-center gap-1 text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                          isLockedForUser ? 'text-warn bg-warn-soft' : 'text-pos bg-pos-soft'
+                        <span className={`lg-tag ${
+                          isLockedForUser ? 'lg-tag-warn' : 'lg-tag-pos'
                         }`}>
-                          {isLockedForUser ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                          {isLockedForUser ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                           {isLockedForUser ? 'Locked' : 'Unlocked'}
                         </span>
                       )}
@@ -688,13 +714,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       className="lg-btn lg-btn-quiet text-xs text-warn"
                       title="Lock this profile"
                     >
-                      <Lock className="w-3 h-3" />
+                      <Lock className="w-3.5 h-3.5" />
                       <span>Lock</span>
                     </button>
                   )}
 
                   {isActive ? (
-                    <span className="lg-tag lg-tag-accent text-[10px] font-bold">
+                    <span className="lg-tag lg-tag-accent font-bold">
                       Active
                     </span>
                   ) : (
@@ -799,10 +825,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-ink">4-Digit Offline Passcode</h2>
-                {hasConfiguredOfflinePin ? (
-                  <span className="lg-tag lg-tag-pos text-[9px] font-semibold">Configured</span>
-                ) : (
-                  <span className="lg-tag text-[9px] font-semibold text-warn">Setup Required</span>
+                {hasConfiguredOfflinePin && (
+                  <span className="lg-tag lg-tag-pos">Configured</span>
                 )}
               </div>
               <p className="text-xs text-ink-3 mt-0.5">
@@ -827,7 +851,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <form onSubmit={handleSaveOfflinePin} className="space-y-3 pt-1">
             <div className="p-3 rounded-xl bg-sunken border border-line text-xs text-ink-2 space-y-1">
               <div className="font-semibold text-ink">How Offline PIN Works:</div>
-              <p className="text-[11px] leading-relaxed">
+              <p className="text-xs leading-relaxed">
                 • <strong>When Online:</strong> You always sign in with your normal password or Google account. The offline PIN cannot be used online.<br />
                 • <strong>When Offline:</strong> You enter your 4-digit PIN to instantly unlock and view your local ledger without data.<br />
                 • <strong>Email Backup:</strong> We email you a confirmation copy of your PIN for safe keeping.
@@ -836,7 +860,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-ink mb-1">
+                <label className="lg-label">
                   New 4-Digit Offline PIN
                 </label>
                 <input
@@ -853,7 +877,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-ink mb-1">
+                <label className="lg-label">
                   Confirm 4-Digit PIN
                 </label>
                 <input
@@ -884,14 +908,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   Cancel
                 </button>
               )}
-              <button
+              <SpinnerCheckButton
                 type="submit"
+                status={pinSaveStatus}
                 disabled={isSavingOfflinePin || offlinePinInput.length !== 4 || offlinePinInput !== confirmOfflinePinInput}
-                className="lg-btn lg-btn-solid text-xs"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>{isSavingOfflinePin ? 'Saving PIN...' : hasConfiguredOfflinePin ? 'Update Offline PIN' : 'Save Offline PIN'}</span>
-              </button>
+                disabledReason={
+                  offlinePinInput.length !== 4
+                    ? 'Enter a 4-digit PIN to continue'
+                    : 'Both PIN entries must match'
+                }
+                loadingLabel="Saving PIN..."
+                successLabel="PIN Saved"
+                idleContent={
+                  <>
+                    <KeyRound className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{hasConfiguredOfflinePin ? 'Update Offline PIN' : 'Save Offline PIN'}</span>
+                  </>
+                }
+              />
             </div>
           </form>
         ) : (
@@ -902,7 +936,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Your 4-digit Offline Passcode is active and verified on this device.
               </span>
             </div>
-            <span className="text-[11px] font-mono text-ink-3">••••</span>
+            <span className="text-xs font-mono text-ink-3">••••</span>
           </div>
         )}
 
@@ -910,19 +944,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="pt-3 border-t border-line">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-sunken border border-line">
             <div className="flex items-start sm:items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
+              <div className="w-9 h-9 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
                 <Fingerprint className="w-4 h-4" strokeWidth={2} />
               </div>
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-ink">Biometric Fast Unlock</span>
-                  {isBioConfigured ? (
-                    <span className="lg-tag text-[9px] font-semibold text-pos">Active</span>
-                  ) : (
-                    <span className="lg-tag text-[9px] font-semibold text-ink-3">Optional</span>
+                  {isBioConfigured && (
+                    <span className="lg-tag lg-tag-pos">Active</span>
                   )}
                 </div>
-                <p className="text-[11px] text-ink-3">
+                <p className="text-xs text-ink-3">
                   Unlock Fimara instantly using your device's Fingerprint, Face ID, or Windows Hello.
                 </p>
               </div>
@@ -935,10 +967,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   onClick={handleToggleBiometrics}
                   disabled={isSettingUpBio}
                   className={`lg-btn text-xs ${
-                    isBioConfigured ? 'lg-btn-quiet text-neg hover:bg-neg/10' : 'lg-btn-solid'
+                    isBioConfigured ? 'lg-btn-quiet text-neg hover:bg-neg-soft' : 'lg-btn-solid'
                   }`}
                 >
-                  <Fingerprint className="w-3.5 h-3.5" />
+                  <Fingerprint className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>
                     {isSettingUpBio
                       ? 'Registering...'
@@ -948,7 +980,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </span>
                 </button>
               ) : (
-                <span className="text-[11px] text-ink-3 italic">
+                <span className="text-xs text-ink-3">
                   Not supported on this browser
                 </span>
               )}
@@ -960,15 +992,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="pt-3 border-t border-line">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-sunken border border-line">
             <div className="flex items-start sm:items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
-                <Timer className="w-4 h-4" strokeWidth={2} />
+              <div className="w-9 h-9 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
+                <Timer className="w-4 h-4" strokeWidth={1.75} />
               </div>
               <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-ink">Auto-Lock Inactivity Timeout</span>
-                  <span className="lg-tag text-[9px] font-semibold text-accent">Bank Grade</span>
-                </div>
-                <p className="text-[11px] text-ink-3">
+                <span className="text-xs font-bold text-ink block">Auto-Lock Inactivity Timeout</span>
+                <p className="text-xs text-ink-3">
                   Screen locks without destroying your active session or offline ledger.
                 </p>
               </div>
@@ -978,11 +1007,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <select
                 value={lockTimeoutOption}
                 onChange={(e) => setLockTimeoutPreference(e.target.value as LockTimeoutOption)}
-                className="lg-select text-xs py-1.5 px-2.5 font-medium"
+                className="lg-select text-xs font-medium"
                 aria-label="Auto-lock timeout selector"
               >
                 {LOCK_TIMEOUT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
+                  <option key={opt.id} value={opt.id}>
                     {opt.label}
                   </option>
                 ))}
@@ -994,7 +1023,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 className="lg-btn lg-btn-quiet text-xs"
                 title="Lock screen immediately"
               >
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Lock Now</span>
               </button>
             </div>
@@ -1005,34 +1034,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="pt-3 border-t border-line">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-sunken border border-line">
             <div className="flex items-start sm:items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
-                <Eye className="w-4 h-4" strokeWidth={2} />
+              <div className="w-9 h-9 rounded-lg bg-surface border border-line flex items-center justify-center text-accent shrink-0 mt-0.5 sm:mt-0">
+                <Eye className="w-4 h-4" strokeWidth={1.75} />
               </div>
               <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-ink">App Switcher Privacy Shield</span>
-                  {isPrivacyShieldSettingEnabled ? (
-                    <span className="lg-tag text-[9px] font-semibold text-pos">Protected</span>
-                  ) : (
-                    <span className="lg-tag text-[9px] font-semibold text-ink-3">Disabled</span>
-                  )}
-                </div>
-                <p className="text-[11px] text-ink-3">
+                <span className="text-xs font-bold text-ink block">App Switcher Privacy Shield</span>
+                <p className="text-xs text-ink-3">
                   Blurs app snapshot when switching apps to protect sensitive balances from screen previews.
                 </p>
               </div>
             </div>
 
             <div className="flex items-center self-end sm:self-center shrink-0">
-              <button
-                type="button"
-                onClick={() => setPrivacyShieldSetting(!isPrivacyShieldSettingEnabled)}
-                className={`lg-btn text-xs ${
-                  isPrivacyShieldSettingEnabled ? 'lg-btn-solid' : 'lg-btn-quiet'
-                }`}
-              >
-                {isPrivacyShieldSettingEnabled ? 'Enabled' : 'Disabled'}
-              </button>
+              <BouncySwitch
+                checked={isPrivacyShieldSettingEnabled}
+                onChange={(next) => setPrivacyShieldSetting(next)}
+                ariaLabel="Toggle app switcher privacy shield"
+              />
             </div>
           </div>
         </div>
@@ -1048,12 +1066,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <h2 className="text-sm font-bold text-ink">Exchange Rates (vs GHS)</h2>
             </div>
             {isAdmin ? (
-              <span className="lg-tag lg-tag-accent text-[9px] font-semibold">
+              <span className="lg-tag lg-tag-accent">
                 Admin Control
               </span>
             ) : (
-              <span className="lg-tag text-[9px] font-semibold flex items-center gap-1">
-                <Lock className="w-2.5 h-2.5" />
+              <span className="lg-tag">
+                <Lock className="w-3 h-3" />
                 Admin Managed
               </span>
             )}
@@ -1062,7 +1080,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <form onSubmit={handleSaveRates} className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[10px] uppercase font-mono-num text-ink-3 font-bold mb-1">
+                <label className="lg-label">
                   1 USD (GHS)
                 </label>
                 <input
@@ -1075,7 +1093,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[10px] uppercase font-mono-num text-ink-3 font-bold mb-1">
+                <label className="lg-label">
                   1 EUR (GHS)
                 </label>
                 <input
@@ -1088,7 +1106,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[10px] uppercase font-mono-num text-ink-3 font-bold mb-1">
+                <label className="lg-label">
                   1 GBP (GHS)
                 </label>
                 <input
@@ -1101,7 +1119,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[10px] uppercase font-mono-num text-ink-3 font-bold mb-1">
+                <label className="lg-label">
                   1 NGN (GHS)
                 </label>
                 <input
@@ -1116,16 +1134,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
 
             {isAdmin ? (
-              <button
+              <SpinnerCheckButton
                 type="submit"
+                status={ratesSaveStatus}
                 disabled={isSavingRates}
+                loadingLabel="Updating..."
+                successLabel="Rates Updated"
                 className="lg-btn lg-btn-quiet text-xs font-semibold"
-              >
-                <RefreshCw className={`w-3 h-3 ${isSavingRates ? 'animate-spin' : ''}`} strokeWidth={1.8} />
-                <span>Update Conversion Rates</span>
-              </button>
+                idleContent={
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Update Conversion Rates</span>
+                  </>
+                }
+              />
             ) : (
-              <p className="text-[11px] text-ink-3 italic pt-0.5">
+              <p className="text-xs text-ink-3 pt-0.5">
                 Conversion rates are set globally by the platform administrator.
               </p>
             )}
@@ -1135,22 +1159,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {/* Data Backup & Recovery */}
         <div className="lg-card p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center space-x-2 border-b border-line pb-3">
-            <Shield className="w-4 h-4 text-accent" strokeWidth={1.8} />
+            <Shield className="w-4 h-4 text-accent" strokeWidth={1.75} />
             <h2 className="text-sm font-bold text-ink">Backup &amp; Recovery</h2>
           </div>
 
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between p-3 bg-sunken rounded-xl border border-line">
+            <div className="flex items-center justify-between gap-3 p-3 bg-sunken rounded-xl border border-line">
               <div>
                 <span className="font-bold text-ink block">Export Data</span>
-                <span className="text-[11px] text-ink-3">Download full JSON snapshot.</span>
+                <span className="text-xs text-ink-3">Download full JSON snapshot.</span>
               </div>
               <button
                 type="button"
                 onClick={handleDownloadBackup}
-                className="lg-btn lg-btn-solid text-xs"
+                className="lg-btn lg-btn-solid text-xs shrink-0"
               >
-                <Download className="w-3 h-3" strokeWidth={1.8} />
+                <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Export JSON</span>
               </button>
             </div>
@@ -1162,17 +1186,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 placeholder="Paste backup JSON data..."
                 value={restoreJson}
                 onChange={(e) => setRestoreJson(e.target.value)}
-                className="lg-input font-mono-num text-[11px] p-2 resize-y"
+                className="lg-input font-mono-num text-xs p-2.5 resize-y"
               />
-              <button
+              <WhyDisabledButton
                 type="button"
                 onClick={handleRestoreBackup}
                 disabled={isRestoring || !restoreJson.trim()}
+                reason={
+                  isRestoring
+                    ? 'Restoring snapshot...'
+                    : 'Paste a backup JSON snapshot above to enable restore'
+                }
                 className="lg-btn lg-btn-quiet text-xs font-semibold"
               >
-                <Upload className="w-3 h-3" strokeWidth={1.8} />
+                <Upload className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Restore Snapshot</span>
-              </button>
+              </WhyDisabledButton>
             </div>
           </div>
         </div>
@@ -1189,7 +1218,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <span className="font-bold text-ink block">
                 {isInstalled ? 'App Installed' : 'Install to Device'}
               </span>
-              <span className="text-[11px] text-ink-3">
+              <span className="text-xs text-ink-3">
                 {isInstalled 
                   ? 'Fimara is running as an installed standalone application.' 
                   : 'Install Fimara directly to your home screen or desktop for rapid offline access.'}
@@ -1201,7 +1230,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 onClick={() => setShowInstallModal(true)}
                 className="lg-btn lg-btn-solid text-xs shrink-0"
               >
-                <Download className="w-3 h-3 text-amber-400" strokeWidth={1.8} />
+                <Download className="w-3.5 h-3.5 text-on-solid" strokeWidth={1.8} />
                 <span>Install App</span>
               </button>
             )}
@@ -1226,8 +1255,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       {/* Reset Balance Confirmation Modal */}
       {showResetConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-ink/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="lg-card max-w-md w-full p-5 space-y-4">
+        <div
+          className="lg-scrim"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isResettingBalance && setShowResetConfirmModal(false)}
+        >
+          <div className="lg-sheet p-5 sm:p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-sheet-grip" />
             <div className="flex items-start space-x-3">
               <div className="p-2.5 rounded-xl bg-warn-soft text-warn border border-line shrink-0">
                 <RotateCcw className="w-5 h-5" strokeWidth={1.8} />
@@ -1242,7 +1277,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-end space-x-2 pt-2">
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-line">
               <button
                 type="button"
                 onClick={() => setShowResetConfirmModal(false)}
@@ -1251,15 +1286,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               >
                 Cancel
               </button>
+              <HoldToConfirmButton
+                onConfirm={handleResetBalance}
+                isLoading={isResettingBalance}
+                label="Hold to Reset to 0.00"
+                holdingLabel="Keep holding..."
+                loadingLabel="Resetting..."
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restore Backup Confirmation Modal */}
+      {showRestoreConfirmModal && (
+        <div
+          className="lg-scrim"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isRestoring && setShowRestoreConfirmModal(false)}
+        >
+          <div className="lg-sheet p-5 sm:p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-sheet-grip" />
+            <div className="flex items-start space-x-3">
+              <div className="p-2.5 rounded-xl bg-warn-soft text-warn border border-line shrink-0">
+                <Upload className="w-5 h-5" strokeWidth={1.75} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-ink">
+                  Overwrite Ledger with Backup?
+                </h3>
+                <p className="text-xs text-ink-3 leading-relaxed">
+                  Restoring this JSON snapshot will overwrite your current active ledger records. Please make sure you have exported a recent copy first.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-line">
               <button
                 type="button"
-                onClick={handleResetBalance}
-                disabled={isResettingBalance}
-                className="lg-btn lg-btn-solid text-xs"
+                onClick={() => setShowRestoreConfirmModal(false)}
+                disabled={isRestoring}
+                className="lg-btn lg-btn-quiet text-xs"
               >
-                <RotateCcw className={`w-3.5 h-3.5 ${isResettingBalance ? 'animate-spin' : ''}`} strokeWidth={1.8} />
-                <span>{isResettingBalance ? 'Resetting...' : 'Yes, Reset to 0.00'}</span>
+                Cancel
               </button>
+              <HoldToConfirmButton
+                onConfirm={executeRestoreBackup}
+                isLoading={isRestoring}
+                label="Hold to Restore Snapshot"
+                holdingLabel="Keep holding..."
+                loadingLabel="Restoring..."
+              />
             </div>
           </div>
         </div>

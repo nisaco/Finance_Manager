@@ -17,6 +17,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
 import { formatCurrency } from '../../design/tokens';
+import { SpinnerCheckButton } from '../common/TactileControls';
 
 interface FundGoalModalProps {
   isOpen: boolean;
@@ -35,8 +36,15 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
   const [method, setMethod] = useState<'paystack' | 'manual'>('paystack');
   const [amount, setAmount] = useState('');
   const [email, setEmail] = useState(user?.email || '');
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success'>('idle');
+  const [isShaking, setIsShaking] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+
+  const triggerShake = () => {
+    setIsShaking(false);
+    requestAnimationFrame(() => setIsShaking(true));
+    setTimeout(() => setIsShaking(false), 380);
+  };
 
   const [depositResult, setDepositResult] = useState<{
     reference?: string;
@@ -56,11 +64,12 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
     e.preventDefault();
     const numAmount = parseFloat(amount);
     if (!numAmount || numAmount <= 0) {
+      triggerShake();
       notify('Please enter a valid deposit amount', 'error');
       return;
     }
 
-    setIsProcessing(true);
+    setSubmitStatus('loading');
     setDepositResult(null);
 
     try {
@@ -97,6 +106,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
           return;
         }
 
+        setSubmitStatus('idle');
         setDepositResult({
           reference: init.reference,
           authorizationUrl: init.authorizationUrl,
@@ -108,14 +118,18 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
         });
       } else {
         const res = await api.fundGoal(goal.id, numAmount, goal.currency);
+        setSubmitStatus('success');
         notify(res.message || 'Deposit credited to vault balance');
         await refreshData();
-        onClose();
+        setTimeout(() => {
+          setSubmitStatus('idle');
+          onClose();
+        }, 420);
       }
     } catch (err: any) {
+      setSubmitStatus('idle');
+      triggerShake();
       notify(err.message || 'Deposit initiation failed', 'error');
-    } finally {
-      setIsProcessing(false);
     }
   };
 
@@ -141,30 +155,39 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-ink/60 backdrop-blur-xs">
-      <div className="lg-card w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150 p-0">
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Deposit to Savings Vault"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className={`lg-sheet max-w-lg overflow-hidden flex flex-col max-h-[92vh] p-0 ${isShaking ? 'lg-shake' : ''}`}>
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
-          <div>
-            <div className="flex items-center space-x-2">
+          <div className="min-w-0 pr-3">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-base sm:text-lg font-bold text-ink">
                 Deposit to Savings Vault
               </h2>
               {goal.deadline && (
-                <span className="lg-pill lg-pill-accent text-[10px]">
-                  <Calendar className="w-2.5 h-2.5 mr-1" />
-                  Target: {goal.deadline}
+                <span className="lg-tag lg-tag-accent font-mono-num num">
+                  <Calendar className="w-3 h-3" />
+                  <span>Target: {goal.deadline}</span>
                 </span>
               )}
             </div>
-            <p className="text-xs text-ink-muted font-mono-num num mt-0.5">
-              {goal.name} • {formatCurrency(goal.current, goal.currency)} of {formatCurrency(goal.target, goal.currency)}
+            <p className="text-xs text-ink-3 font-mono-num num mt-0.5 truncate">
+              {goal.name} • <span className="whitespace-nowrap">{formatCurrency(goal.current, goal.currency)}</span> of <span className="whitespace-nowrap">{formatCurrency(goal.target, goal.currency)}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-ink-muted hover:text-ink hover:bg-sunken transition-colors"
+            className="lg-iconbtn shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -175,15 +198,15 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
         {depositResult ? (
           <div className="p-6 space-y-4 text-center overflow-y-auto flex-1">
             {depositResult.status === 'success' ? (
-              <div className="w-14 h-14 rounded-full bg-pos/15 border border-pos/30 text-pos flex items-center justify-center mx-auto animate-in zoom-in">
+              <div className="w-14 h-14 rounded-full bg-pos-soft border border-line text-pos flex items-center justify-center mx-auto animate-in zoom-in">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
             ) : depositResult.status === 'pending' ? (
-              <div className="w-14 h-14 rounded-full bg-accent/15 border border-accent/30 text-accent flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-full bg-accent-soft border border-line text-accent flex items-center justify-center mx-auto">
                 <Loader2 className="w-7 h-7 animate-spin" />
               </div>
             ) : (
-              <div className="w-14 h-14 rounded-full bg-neg/15 border border-neg/30 text-neg flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-full bg-neg-soft border border-line text-neg flex items-center justify-center mx-auto">
                 <AlertTriangle className="w-7 h-7" />
               </div>
             )}
@@ -196,7 +219,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                   ? 'Settlement In Progress'
                   : 'Deposit Settlement Failed'}
               </h3>
-              <p className="text-xs text-ink-muted font-mono-num num mt-1">
+              <p className="text-xs text-ink-3 font-mono-num num mt-1">
                 Ref: {depositResult.reference}
               </p>
               {depositResult.message && (
@@ -207,12 +230,12 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
             </div>
 
             {depositResult.status === 'pending' && (
-              <div className="p-3.5 bg-accent/10 border border-accent/20 rounded-xl text-left text-xs space-y-1">
+              <div className="p-3.5 bg-accent-soft border border-line rounded-xl text-left text-xs space-y-1">
                 <div className="font-bold text-ink flex items-center space-x-1.5">
                   <ShieldCheck className="w-4 h-4 text-accent" />
                   <span>Gateway Verification</span>
                 </div>
-                <p className="text-ink-muted text-[11px] leading-relaxed">
+                <p className="text-ink-3 text-xs leading-relaxed">
                   Funds are secured and settled through payment rails. Click &quot;Verify Payment Now&quot; to finalize instant balance update.
                 </p>
               </div>
@@ -224,7 +247,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                   href={depositResult.authorizationUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="lg-btn-solid text-xs flex items-center space-x-1.5"
+                  className="lg-btn lg-btn-solid text-xs flex items-center space-x-1.5"
                 >
                   <span>Open Checkout</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -235,7 +258,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                   type="button"
                   onClick={handleManualVerify}
                   disabled={isCheckingStatus}
-                  className="lg-btn-solid text-xs flex items-center space-x-1.5 bg-pos hover:bg-pos/90 text-white"
+                  className="lg-btn lg-btn-solid text-xs flex items-center space-x-1.5 bg-pos text-on-solid"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
                   <span>Verify Payment Now</span>
@@ -248,7 +271,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                     setDepositResult(null);
                     setAmount('');
                   }}
-                  className="lg-btn-solid text-xs"
+                  className="lg-btn lg-btn-solid text-xs"
                 >
                   <span>+ Deposit Again</span>
                 </button>
@@ -256,7 +279,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="lg-btn-quiet text-xs"
+                className="lg-btn lg-btn-quiet text-xs"
               >
                 {depositResult.status === 'success' ? 'Done' : 'Close'}
               </button>
@@ -265,23 +288,23 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
         ) : (
           <form onSubmit={handleDeposit} className="p-5 space-y-4 overflow-y-auto flex-1">
             {/* Method Selection Tabs */}
-            <div className="lg-seg">
+            <div className="lg-seg w-full" role="tablist" aria-label="Deposit method">
               <button
                 type="button"
+                role="tab"
+                aria-selected={method === 'paystack'}
                 onClick={() => setMethod('paystack')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${
-                  method === 'paystack' ? 'active' : ''
-                }`}
+                className="flex-1 flex items-center justify-center space-x-1.5"
               >
                 <Smartphone className="w-3.5 h-3.5 text-accent" />
                 <span>Paystack (MoMo / Card)</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={method === 'manual'}
                 onClick={() => setMethod('manual')}
-                className={`lg-seg-btn flex items-center justify-center space-x-1.5 ${
-                  method === 'manual' ? 'active' : ''
-                }`}
+                className="flex-1 flex items-center justify-center space-x-1.5"
               >
                 <CreditCard className="w-3.5 h-3.5" />
                 <span>Manual Ledger Entry</span>
@@ -290,31 +313,31 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
 
             {/* Vault Summary Card */}
             <div className="p-4 rounded-xl bg-sunken border border-line space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-ink-muted">Savings Vault:</span>
-                <span className="font-bold text-ink">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-ink-3">Savings Vault:</span>
+                <span className="font-bold text-ink truncate">
                   {goal.name}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-line font-mono-num num">
-                <span className="text-ink-muted">Current Balance:</span>
-                <span className="font-bold text-ink">
+              <div className="flex items-center justify-between text-xs pt-1.5 border-t border-line font-mono-num num">
+                <span className="text-ink-3">Current Balance:</span>
+                <span className="font-bold text-ink whitespace-nowrap">
                   {formatCurrency(goal.current, goal.currency)}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-line font-mono-num num">
-                <span className="text-ink-muted">Target Goal:</span>
-                <span className="font-bold text-pos">
+              <div className="flex items-center justify-between text-xs pt-1.5 border-t border-line font-mono-num num">
+                <span className="text-ink-3">Target Goal:</span>
+                <span className="font-bold text-pos whitespace-nowrap">
                   {formatCurrency(goal.target, goal.currency)}
                 </span>
               </div>
 
               {goal.deadline && (
-                <div className="flex items-center justify-between text-xs pt-1 border-t border-line font-mono-num num">
-                  <span className="text-ink-muted">Target Maturity Date:</span>
-                  <span className="text-ink font-medium">
+                <div className="flex items-center justify-between text-xs pt-1.5 border-t border-line font-mono-num num">
+                  <span className="text-ink-3">Target Maturity Date:</span>
+                  <span className="text-ink font-medium whitespace-nowrap">
                     {goal.deadline}
                   </span>
                 </div>
@@ -323,22 +346,22 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
 
             {/* Paystack Rails Info */}
             {method === 'paystack' && (
-              <div className="p-3.5 rounded-xl bg-accent/10 border border-accent/20 text-xs text-ink space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-accent-soft border border-line text-xs text-ink space-y-2">
                 <div className="font-bold flex items-center space-x-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-accent shrink-0" />
                   <span>Supported Payment Rails</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  <span className="lg-pill lg-pill-dim text-[10px]">
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="lg-tag lg-tag-neutral">
                     MTN Mobile Money
                   </span>
-                  <span className="lg-pill lg-pill-dim text-[10px]">
+                  <span className="lg-tag lg-tag-neutral">
                     Telecel Cash
                   </span>
-                  <span className="lg-pill lg-pill-dim text-[10px]">
+                  <span className="lg-tag lg-tag-neutral">
                     AirtelTigo Money
                   </span>
-                  <span className="lg-pill lg-pill-dim text-[10px]">
+                  <span className="lg-tag lg-tag-neutral">
                     Visa / Mastercard
                   </span>
                 </div>
@@ -348,7 +371,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
             {/* Email Field for Paystack */}
             {method === 'paystack' && (
               <div>
-                <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+                <label className="lg-label block mb-1.5">
                   Receipt Email Address
                 </label>
                 <input
@@ -357,14 +380,14 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                   placeholder="name@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full lg-input text-xs font-mono-num"
+                  className="w-full lg-input text-xs"
                 />
               </div>
             )}
 
             {/* Amount Field */}
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+              <label className="lg-label block mb-1.5">
                 Deposit Amount ({goal.currency})
               </label>
               <input
@@ -387,7 +410,7 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => setAmount(preset.toString())}
-                    className="px-2.5 py-1 rounded-lg bg-sunken hover:border-ink/30 text-xs font-mono-num num text-ink font-bold border border-line transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg bg-sunken hover:border-line-strong text-xs font-mono-num num text-ink font-bold border border-line transition-colors whitespace-nowrap"
                   >
                     +{formatCurrency(preset, goal.currency)}
                   </button>
@@ -396,30 +419,33 @@ export const FundGoalModal: React.FC<FundGoalModalProps> = ({
             )}
 
             {/* Actions */}
-            <div className="flex items-center justify-end space-x-2 pt-3 border-t border-line">
+            <div className="flex items-start justify-end space-x-2 pt-3 border-t border-line">
               <button
                 type="button"
                 onClick={onClose}
-                className="lg-btn-quiet text-xs"
+                className="lg-btn lg-btn-quiet text-xs"
               >
                 Cancel
               </button>
-              <button
+              <SpinnerCheckButton
                 type="submit"
-                disabled={isProcessing}
-                className="lg-btn-solid text-xs flex items-center space-x-1.5"
-              >
-                {isProcessing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {method === 'paystack'
-                    ? 'Pay via Paystack'
-                    : 'Record Manual Deposit'}
-                </span>
-              </button>
+                status={submitStatus}
+                idleContent={
+                  <>
+                    <Send className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>
+                      {method === 'paystack'
+                        ? 'Pay via Paystack'
+                        : 'Record Manual Deposit'}
+                    </span>
+                  </>
+                }
+                loadingLabel={method === 'paystack' ? 'Connecting...' : 'Crediting...'}
+                successLabel="Credited"
+                disabled={!amount || parseFloat(amount) <= 0}
+                disabledReason="Enter a deposit amount greater than 0"
+                className="lg-btn lg-btn-solid text-xs flex items-center space-x-1.5"
+              />
             </div>
           </form>
         )}

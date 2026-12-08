@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { ArrowUpRight, ArrowDownRight, TrendingUp, Plus, PieChart, History } from 'lucide-react';
 import { SummaryReport, Profile } from '../types';
 import { formatCurrency } from '../design/tokens';
@@ -42,14 +42,12 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
-            <h1 className="t-hero num text-ink font-bold tracking-tight">
+            <h1 className="t-hero num text-ink font-bold tracking-tight whitespace-nowrap">
               {formatCurrency(netBalance, currency)}
             </h1>
             <span
-              className={`inline-flex items-center text-xs num font-semibold px-2 py-0.5 rounded-full ${
-                isPositive
-                  ? 'text-pos bg-pos-soft'
-                  : 'text-neg bg-neg-soft'
+              className={`lg-tag num whitespace-nowrap ${
+                isPositive ? 'lg-tag-pos' : 'lg-tag-neg'
               }`}
             >
               {isPositive ? '+' : ''}
@@ -58,7 +56,7 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
           </div>
 
           {summary?.allTimeNetBalance !== undefined && summary?.isMonthlyResetActive !== false && (
-            <div className="text-xs text-ink-3 num">
+            <div className="text-xs text-ink-3 num whitespace-nowrap">
               Cumulative All-Time:{' '}
               <strong className="text-ink font-semibold">{formatCurrency(summary.allTimeNetBalance, currency)}</strong>
             </div>
@@ -73,7 +71,7 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
               <span className="truncate">Monthly Income</span>
             </div>
-            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink truncate">
+            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink whitespace-nowrap">
               {formatCurrency(monthIncome, currency)}
             </div>
           </div>
@@ -84,7 +82,7 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
               <ArrowDownRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
               <span className="truncate">Monthly Spending</span>
             </div>
-            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink truncate">
+            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink whitespace-nowrap">
               {formatCurrency(monthExpense, currency)}
             </div>
           </div>
@@ -95,7 +93,7 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
               <TrendingUp className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
               <span className="truncate">Vault Savings</span>
             </div>
-            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink truncate">
+            <div className="text-xs sm:text-sm md:text-base num font-bold text-ink whitespace-nowrap">
               {formatCurrency(totalSavedInGoals, currency)}
             </div>
           </div>
@@ -105,10 +103,7 @@ export const TicketStubCard: React.FC<TicketStubCardProps> = ({
       {/* Bottom quick status and actions bar */}
       <div className="pt-3 sm:pt-4 border-t border-line flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-ink-3">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-pos shrink-0" />
-            <span className="font-semibold text-ink">Active Cycle</span>
-          </div>
+          <span className="lg-tag lg-tag-pos">Active Cycle</span>
           <span className="hidden sm:inline-block text-ink-4" aria-hidden="true">·</span>
           <div className="flex items-center gap-1">
             <span>Savings Rate:</span>

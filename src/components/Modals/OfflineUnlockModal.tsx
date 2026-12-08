@@ -11,19 +11,39 @@ interface OfflineUnlockModalProps {
     email: string;
   };
   onUnlockSuccess: () => void;
+  title?: string;
+  subtitle?: string;
+  isOfflineMode?: boolean;
+  onLogout?: () => void;
 }
 
 export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
   isOpen,
   user,
   onUnlockSuccess,
+  title,
+  subtitle,
+  isOfflineMode = true,
+  onLogout,
 }) => {
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [lockout, setLockout] = useState(() => getOfflineLockoutStatus(user.id));
   const [hasBiometrics, setHasBiometrics] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!errorMsg) return;
+    setIsShaking(false);
+    const raf = requestAnimationFrame(() => setIsShaking(true));
+    const timer = setTimeout(() => setIsShaking(false), 380);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [errorMsg]);
 
   // Check if biometrics configured for this user
   useEffect(() => {
@@ -116,19 +136,28 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
       <div className="lg-card w-full max-w-sm p-6 sm:p-7 text-center space-y-5 border border-line bg-surface shadow-2xl rounded-2xl">
         {/* User Identity Header */}
         <div className="flex flex-col items-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-surface-2 border border-line flex items-center justify-center text-ink shadow-xs">
+          <div className="w-12 h-12 rounded-2xl bg-sunken border border-line flex items-center justify-center text-ink shadow-xs">
             <Lock className="w-5 h-5 text-accent" strokeWidth={2} />
           </div>
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 mb-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-              Offline Mode
-            </span>
+            {isOfflineMode ? (
+              <span className="lg-tag lg-tag-warn mb-1.5">
+                Offline Mode
+              </span>
+            ) : (
+              <span className="lg-tag lg-tag-accent mb-1.5">
+                Session Protected
+              </span>
+            )}
             <h2 id="offline-unlock-title" className="text-base font-bold text-ink font-display">
-              Unlock Local Ledger
+              {title || 'Unlock Local Ledger'}
             </h2>
             <p className="text-xs text-ink-3 mt-0.5">
-              Logged in as <strong className="text-ink">@{user.username}</strong>
+              {subtitle || (
+                <>
+                  Logged in as <strong className="text-ink">@{user.username}</strong>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -156,7 +185,7 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
         {/* PIN Dot Indicators */}
         <div
           onClick={() => inputRef.current?.focus()}
-          className="flex justify-center items-center gap-4 py-2 cursor-pointer"
+          className={`flex justify-center items-center gap-4 py-2 cursor-pointer ${isShaking ? 'lg-shake' : ''}`}
         >
           {[0, 1, 2, 3].map((index) => {
             const isFilled = index < pin.length;
@@ -165,8 +194,8 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
                 key={index}
                 className={`w-3.5 h-3.5 rounded-full border transition-all duration-200 ${
                   isFilled
-                    ? 'bg-ink border-ink scale-110'
-                    : 'bg-surface-2 border-line scale-100'
+                    ? 'bg-solid border-line-strong scale-110'
+                    : 'bg-sunken border-line scale-100'
                 }`}
               />
             );
@@ -175,16 +204,16 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
 
         {/* Error / Lockout Messages */}
         {errorMsg && (
-          <div className="p-2.5 rounded-xl bg-neg-soft border border-neg/20 text-neg text-xs flex items-center justify-center gap-1.5 animate-shake">
-            <ShieldAlert className="w-4 h-4 shrink-0" />
+          <div className="p-2.5 rounded-xl bg-neg-soft border border-line text-neg text-xs flex items-center justify-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.75} />
             <span className="font-medium">{errorMsg}</span>
           </div>
         )}
 
         {lockout.isLocked && (
-          <div className="p-3 rounded-xl bg-warn-soft border border-warn/30 text-warn text-xs space-y-1">
+          <div className="p-3 rounded-xl bg-warn-soft border border-line text-warn text-xs space-y-1">
             <div className="font-semibold">Security Lockout Active</div>
-            <p className="text-[11px] leading-relaxed">
+            <p className="text-xs leading-relaxed">
               Too many failed attempts. Locked for{' '}
               <strong className="num">{lockout.lockRemainingMinutes}</strong> min to prevent unauthorized access.
             </p>
@@ -199,7 +228,7 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
               type="button"
               onClick={() => handleDigit(digit)}
               disabled={lockout.isLocked || isVerifying}
-              className="h-12 rounded-xl text-sm font-semibold text-ink bg-sunken hover:bg-surface-2 border border-line active:scale-95 transition-all num disabled:opacity-40"
+              className="h-12 rounded-xl text-sm font-semibold text-ink bg-sunken hover:bg-surface border border-line active:scale-95 transition-all num disabled:opacity-40"
             >
               {digit}
             </button>
@@ -221,12 +250,12 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
             type="button"
             onClick={() => handleDigit('0')}
             disabled={lockout.isLocked || isVerifying}
-            className="h-12 rounded-xl text-sm font-semibold text-ink bg-sunken hover:bg-surface-2 border border-line active:scale-95 transition-all num disabled:opacity-40"
+            className="h-12 rounded-xl text-sm font-semibold text-ink bg-sunken hover:bg-surface border border-line active:scale-95 transition-all num disabled:opacity-40"
           >
             0
           </button>
 
-            <button
+          <button
             type="button"
             onClick={handleBackspace}
             disabled={pin.length === 0 || isVerifying}
@@ -244,7 +273,7 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
               type="button"
               onClick={triggerBiometrics}
               disabled={lockout.isLocked || isVerifying}
-              className="w-full h-11 rounded-xl text-xs font-semibold text-accent bg-accent/10 hover:bg-accent/20 border border-accent/30 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40"
+              className="w-full h-11 rounded-xl text-xs font-semibold text-accent bg-accent-soft hover:bg-surface border border-line-strong flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40"
             >
               <Fingerprint className="w-4 h-4 text-accent" strokeWidth={2} />
               <span>Unlock with Fingerprint / Face ID</span>
@@ -253,10 +282,21 @@ export const OfflineUnlockModal: React.FC<OfflineUnlockModalProps> = ({
         )}
 
         {/* Informational Footer */}
-        <div className="pt-2 border-t border-line text-[11px] text-ink-3 leading-relaxed">
-          <span>
-            Offline security protects your locally stored records. When connected to the internet, sign in using your standard account password.
+        <div className="pt-2 border-t border-line text-xs text-ink-3 leading-relaxed space-y-2">
+          <span className="block">
+            {isOfflineMode
+              ? 'Offline security protects your locally stored records. When connected to the internet, sign in using your standard account password.'
+              : 'Your session remains safe while locked. Enter your 4-digit PIN or scan biometrics to resume.'}
           </span>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="text-xs font-semibold text-neg hover:underline"
+            >
+              Sign out instead
+            </button>
+          )}
         </div>
       </div>
     </div>

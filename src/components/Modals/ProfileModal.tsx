@@ -231,13 +231,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/65 backdrop-blur-xs transition-opacity"
+      className="lg-scrim"
       role="dialog"
       aria-modal="true"
+      aria-label={initialData ? 'Edit Profile & Security' : 'Create New Profile'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="lg-card relative z-10 w-full max-w-lg bg-surface text-ink rounded-t-[24px] sm:rounded-2xl border border-line shadow-2xl flex flex-col max-h-[94vh] sm:max-h-[90vh] overflow-hidden pt-[max(env(safe-area-inset-top,0px),0.25rem)] sm:pt-0 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] sm:pb-0 animate-in fade-in-50 slide-in-from-bottom-6 sm:zoom-in-95 duration-200">
-        <div className="w-10 h-1 rounded-full bg-ink-4/30 mx-auto mt-2 sm:hidden shrink-0" aria-hidden="true" />
+      <div className="lg-sheet relative z-10 max-w-lg bg-surface text-ink flex flex-col max-h-[94vh] sm:max-h-[90vh] overflow-hidden p-0 pt-[max(env(safe-area-inset-top,0px),0.25rem)] sm:pt-0 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] sm:pb-0">
+        <div className="lg-sheet-grip sm:hidden shrink-0" aria-hidden="true" />
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0 bg-surface">
@@ -369,7 +372,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           <div className="border border-line bg-sunken rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-lg ${isLocked ? 'bg-amber-500/10 text-warn border border-warn/20' : 'bg-surface text-ink-3 border border-line'}`}>
+                <div className={`p-2 rounded-lg border ${isLocked ? 'bg-warn-soft text-warn border-line' : 'bg-surface text-ink-3 border-line'}`}>
                   {isLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
                 </div>
                 <div>
@@ -390,7 +393,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     onChange={(e) => setIsLocked(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-10 h-5 bg-line peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-solid"></div>
+                  <div className="w-10 h-5 bg-line peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-solid"></div>
                 </label>
               )}
             </div>
@@ -481,7 +484,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => setPinAction('remove')}
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
                         pinAction === 'remove'
-                          ? 'bg-neg text-white border-neg'
+                          ? 'bg-neg text-on-solid border-neg'
                           : 'bg-surface text-neg border-neg-soft hover:bg-neg-soft'
                       }`}
                     >

@@ -30,6 +30,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
+  const [deleteTxId, setDeleteTxId] = useState<string | null>(null);
+  const [isDeletingTx, setIsDeletingTx] = useState(false);
 
   const currency = activeProfile?.displayCurrency || 'GHS';
 
@@ -70,15 +72,22 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     return { totalInflow: inflow, totalOutflow: outflow, net: inflow - outflow };
   }, [filteredTransactions]);
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Are you sure you want to permanently delete this transaction?')) {
-      try {
-        await api.deleteTransaction(id);
-        notify('Transaction deleted from ledger');
-        await refreshData();
-      } catch (err: any) {
-        notify(err.message || 'Delete failed', 'error');
-      }
+  const handleDelete = (id: string) => {
+    setDeleteTxId(id);
+  };
+
+  const confirmDeleteTx = async () => {
+    if (!deleteTxId) return;
+    setIsDeletingTx(true);
+    try {
+      await api.deleteTransaction(deleteTxId);
+      notify('Transaction deleted from ledger');
+      setDeleteTxId(null);
+      await refreshData();
+    } catch (err: any) {
+      notify(err.message || 'Delete failed', 'error');
+    } finally {
+      setIsDeletingTx(false);
     }
   };
 
@@ -203,7 +212,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <div className="lg-pop fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto mt-2 sm:w-56 z-50 overflow-hidden shadow-2xl">
                   <div className="px-3.5 py-2 border-b border-line">
                     <span className="t-eyebrow block">Export Format</span>
-                    <span className="t-meta text-[11px] block text-ink-3">
+                    <span className="t-meta text-xs block text-ink-3 num">
                       {filteredTransactions.length} entries selected
                     </span>
                   </div>
@@ -213,10 +222,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       onClick={() => handleExport('csv')}
                       className="lg-row w-full text-left"
                     >
-                      <File className="w-4 h-4 text-accent shrink-0" strokeWidth={1.8} />
+                      <File className="w-4 h-4 text-accent shrink-0" strokeWidth={1.7} />
                       <div className="flex-1 min-w-0">
                         <span className="t-body block text-xs font-bold text-ink">CSV File (.csv)</span>
-                        <span className="t-meta block text-[11px]">Standard delimited table</span>
+                        <span className="t-meta block text-xs">Standard delimited table</span>
                       </div>
                     </button>
 
@@ -224,10 +233,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       onClick={() => handleExport('excel')}
                       className="lg-row w-full text-left"
                     >
-                      <FileSpreadsheet className="w-4 h-4 text-pos shrink-0" strokeWidth={1.8} />
+                      <FileSpreadsheet className="w-4 h-4 text-pos shrink-0" strokeWidth={1.7} />
                       <div className="flex-1 min-w-0">
                         <span className="t-body block text-xs font-bold text-ink">Excel Workbook (.xlsx)</span>
-                        <span className="t-meta block text-[11px]">Formatted with summaries</span>
+                        <span className="t-meta block text-xs">Formatted with summaries</span>
                       </div>
                     </button>
 
@@ -235,10 +244,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                       onClick={() => handleExport('pdf')}
                       className="lg-row w-full text-left"
                     >
-                      <FileText className="w-4 h-4 text-warn shrink-0" strokeWidth={1.8} />
+                      <FileText className="w-4 h-4 text-warn shrink-0" strokeWidth={1.7} />
                       <div className="flex-1 min-w-0">
                         <span className="t-body block text-xs font-bold text-ink">PDF Statement (.pdf)</span>
-                        <span className="t-meta block text-[11px]">Printable formal report</span>
+                        <span className="t-meta block text-xs">Printable formal report</span>
                       </div>
                     </button>
                   </div>
@@ -289,9 +298,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           {typeTabs.map((t) => (
             <button
               key={t.id}
+              type="button"
               role="tab"
               aria-selected={selectedType === t.id}
-              className={`lg-seg-btn ${selectedType === t.id ? 'active' : ''}`}
               onClick={() => setSelectedType(t.id)}
             >
               {t.label}
@@ -363,9 +372,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <span className="num">{transactions.length}</span>{' '}
             {transactions.length === 1 ? 'entry' : 'entries'}
           </p>
-          <span className="lg-tag text-[10px]">
-            {selectedType === 'all' ? 'All entries' : selectedType === 'income' ? 'Income' : 'Expense'}
-          </span>
+          {selectedType !== 'all' && (
+            <span className="lg-tag">
+              {selectedType === 'income' ? 'Income' : 'Expense'}
+            </span>
+          )}
         </div>
 
         <dl className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-3">
@@ -437,6 +448,57 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
         )}
       </section>
+
+      {deleteTxId && (
+        <div
+          className="lg-scrim z-50 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isDeletingTx && setDeleteTxId(null)}
+        >
+          <div
+            className="lg-sheet max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip" aria-hidden="true" />
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="t-card text-ink">Delete Transaction?</h3>
+                <p className="t-meta mt-1">
+                  This will permanently remove the entry from your ledger totals.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTxId(null)}
+                disabled={isDeletingTx}
+                className="lg-iconbtn shrink-0"
+                aria-label="Cancel deletion"
+              >
+                <X className="w-4 h-4" strokeWidth={1.7} />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTxId(null)}
+                disabled={isDeletingTx}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteTx}
+                disabled={isDeletingTx}
+                className="lg-btn lg-btn-danger lg-btn-sm"
+              >
+                {isDeletingTx ? 'Deleting...' : 'Delete Entry'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

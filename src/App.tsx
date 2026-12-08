@@ -82,17 +82,12 @@ const MainShell: React.FC = () => {
 
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [auditLogModalOpen, setAuditLogModalOpen] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(() => {
-    return localStorage.getItem('ledger_open_admin_modal') === 'true';
-  });
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
 
   React.useEffect(() => {
-    if (localStorage.getItem('ledger_open_admin_modal') === 'true') {
-      localStorage.removeItem('ledger_open_admin_modal');
-      setAdminModalOpen(true);
-    }
+    localStorage.removeItem('ledger_open_admin_modal');
   }, []);
 
   // Detect Paystack Return Redirect (e.g. ?reference=... or ?trxref=... or ?paystack_deposit_ref=...)
@@ -202,6 +197,9 @@ const MainShell: React.FC = () => {
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab as any)}
         onOpenNewTx={handleOpenNewTx}
+        onOpenNewGoal={handleOpenNewGoal}
+        onOpenNewBudget={handleOpenNewBudget}
+        onOpenNewDebt={handleOpenNewDebt}
         onOpenLiveVoice={() => setLiveVoiceModalOpen(true)}
         onOpenSmartParser={() => setSmartParserOpen(true)}
         onOpenAdminModal={() => setAdminModalOpen(true)}
@@ -320,23 +318,27 @@ const MainShell: React.FC = () => {
       {notification && (
         <div className="fixed bottom-[max(env(safe-area-inset-bottom,0px),1rem)] sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-50 animate-in slide-in-from-bottom-5 duration-200">
           <div
-            className={`flex items-center space-x-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs font-medium backdrop-blur-md max-w-md ${
+            className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl text-xs font-medium max-w-md ${
               notification.type === 'error'
-                ? 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
-                : 'bg-[#1A1A1A] text-[#FDFCFB] border-[#1A1A1A]'
+                ? 'bg-neg text-white border border-neg shadow-xl'
+                : 'lg-glass text-ink'
             }`}
           >
             {notification.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-[#FFFFFF] shrink-0" />
+              <AlertCircle className="w-4 h-4 text-white shrink-0" strokeWidth={1.75} />
+            ) : notification.type === 'info' ? (
+              <Info className="w-4 h-4 text-accent shrink-0" strokeWidth={1.75} />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-pos shrink-0" strokeWidth={1.75} />
             )}
-            <span className="font-mono-num">{notification.message}</span>
+            <span className="leading-snug">{notification.message}</span>
             <button
+              type="button"
               onClick={clearNotification}
-              className="p-1 hover:opacity-75 rounded ml-2"
+              aria-label="Dismiss notification"
+              className="p-1 hover:opacity-75 rounded-lg ml-1 shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
             </button>
           </div>
         </div>

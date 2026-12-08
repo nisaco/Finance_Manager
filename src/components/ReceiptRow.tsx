@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, ArrowDownRight, Repeat, Trash2, Edit2 } from 'lucide-react';
 import { Transaction } from '../types';
-import { formatCurrency, formatDate, getCategoryColor } from '../design/tokens';
+import { formatCurrency, formatDate } from '../design/tokens';
 import { useHapticLongPress } from '../hooks/useHapticLongPress';
 import { HapticPopoutModal } from './ios/HapticPopoutModal';
 
@@ -25,7 +25,6 @@ export const ReceiptRow: React.FC<ReceiptRowProps> = ({
   const [isPopoutOpen, setIsPopoutOpen] = useState(false);
 
   const isIncome = transaction.type === 'income';
-  const categoryColor = getCategoryColor(transaction.category);
   const amount = formatCurrency(transaction.amount, transaction.currency || displayCurrency);
 
   const longPressHandlers = useHapticLongPress({
@@ -61,18 +60,13 @@ export const ReceiptRow: React.FC<ReceiptRowProps> = ({
 
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: categoryColor }}
-                aria-hidden="true"
-              />
               <span className="t-card min-w-0 truncate text-ink font-semibold">
                 {transaction.category}
               </span>
               {transaction.pendingSync && (
                 <span
                   title="Saved offline · Queued for cloud sync"
-                  className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 shrink-0"
+                  className="lg-tag lg-tag-warn shrink-0"
                 >
                   Pending sync
                 </span>

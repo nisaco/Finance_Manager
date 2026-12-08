@@ -572,9 +572,8 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
               <h2 className="font-display font-bold text-sm tracking-wide text-white">
                 Voice Fima
               </h2>
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             </div>
-            <div className="text-[11px] text-white/50 font-mono-num">
+            <div className="text-xs text-white/60 font-mono-num">
               {profileName} • {currency}
             </div>
           </div>
@@ -585,7 +584,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
           {/* Transcript Sidebar Toggle */}
           <button
             onClick={() => setShowTranscript(!showTranscript)}
-            className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all backdrop-blur-xl border ${
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-all backdrop-blur-xl border ${
               showTranscript
                 ? 'bg-white text-[#0A0D12] border-white shadow-md font-semibold'
                 : 'bg-white/10 hover:bg-white/15 text-white/80 border-white/10'
@@ -596,10 +595,10 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
             <span>Transcript</span>
             {transcripts.length > 0 && (
               <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`ml-1 px-1.5 py-0.5 rounded-full text-xs font-bold leading-none ${
                   showTranscript
                     ? 'bg-[#0A0D12] text-white'
-                    : 'bg-emerald-500 text-white animate-pulse'
+                    : 'bg-emerald-500 text-white'
                 }`}
               >
                 {transcripts.length}
@@ -633,27 +632,20 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
         </div>
 
         {/* State Label */}
-        <div className="mt-3 sm:mt-5 text-xs font-mono font-medium tracking-wide">
+        <div className="mt-3 sm:mt-5 text-xs font-mono-num font-medium tracking-wide">
           {status === 'connecting' && (
-            <span className="text-amber-400 flex items-center space-x-2">
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-              <span>Connecting to Fima AI...</span>
-            </span>
+            <span className="text-amber-400">Connecting to Fima AI...</span>
           )}
           {status === 'speaking' && (
-            <span className="text-emerald-400 flex items-center space-x-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Fima is speaking • Tap orb to mute</span>
-            </span>
+            <span className="text-emerald-400">Fima is speaking • Tap orb to mute</span>
           )}
           {status === 'listening' && (
-            <span className="text-white/80 flex items-center space-x-2">
-              <span className={`w-2 h-2 rounded-full ${isMuted ? 'bg-rose-500' : 'bg-emerald-400 animate-pulse'}`} />
-              <span>{isMuted ? 'Microphone muted • Tap orb to unmute' : 'Listening... speak naturally'}</span>
+            <span className={isMuted ? 'text-rose-400' : 'text-white/80'}>
+              {isMuted ? 'Microphone muted • Tap orb to unmute' : 'Listening... speak naturally'}
             </span>
           )}
           {status === 'disconnected' && (
-            <span className="text-white/40">Voice session ended</span>
+            <span className="text-white/50">Voice session ended</span>
           )}
           {status === 'error' && (
             <span className="text-rose-400">{errorMessage || 'Connection paused'}</span>
@@ -781,7 +773,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({ isOpen, onClose 
             >
               <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {transcripts.length > 0 && !showTranscript && (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#0A0D12] animate-pulse" />
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#0A0D12]" />
               )}
             </button>
 

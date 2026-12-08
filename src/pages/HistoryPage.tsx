@@ -221,27 +221,26 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                       : 'bg-surface border-line hover:border-line-strong hover:bg-sunken'
                   }`}
                 >
-                  {/* Active Month Indicator Pill */}
                   {m.isCurrentMonth && (
-                    <span className="absolute top-2.5 right-2.5 lg-tag lg-tag-accent text-[9px]">
+                    <span className="absolute top-2.5 right-2.5 lg-tag lg-tag-accent">
                       Current
                     </span>
                   )}
 
-                  <div className="text-xs font-bold text-ink pr-12">
+                  <div className="text-sm font-bold text-ink pr-14">
                     {m.label}
                   </div>
-                  <div className="text-xs text-ink-3 mt-0.5">
+                  <div className="text-xs text-ink-3 num mt-0.5">
                     {m.transactionCount} {m.transactionCount === 1 ? 'transaction' : 'transactions'}
                   </div>
 
-                  <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between">
+                  <div className="mt-3 pt-2.5 border-t border-line flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs text-ink-3">
                         Net Flow
                       </div>
                       <div
-                        className={`text-xs num font-bold ${
+                        className={`text-xs num font-bold whitespace-nowrap ${
                           isPositive ? 'text-pos' : isNegative ? 'text-neg' : 'text-ink'
                         }`}
                       >
@@ -254,7 +253,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                       <div className="text-xs text-ink-3">
                         Savings Rate
                       </div>
-                      <div className="text-xs num font-semibold text-ink">
+                      <div className="text-xs num font-semibold text-ink whitespace-nowrap">
                         {m.savingsRate}%
                       </div>
                     </div>
@@ -310,7 +309,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                     <div className="lg-pop fixed sm:absolute right-3 sm:right-0 left-3 sm:left-auto mt-2 sm:w-56 z-50 overflow-hidden shadow-2xl">
                       <div className="px-3.5 py-2 border-b border-line">
                         <span className="t-eyebrow block">Export {selectedMonth.label}</span>
-                        <span className="t-meta text-[11px] block text-ink-3">
+                        <span className="t-meta text-xs block text-ink-3 num">
                           {selectedMonth.transactionCount} transactions
                         </span>
                       </div>
@@ -320,10 +319,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                           onClick={() => handleExport('csv')}
                           className="lg-row w-full text-left"
                         >
-                          <File className="w-4 h-4 text-accent shrink-0" strokeWidth={1.8} />
+                          <File className="w-4 h-4 text-accent shrink-0" strokeWidth={1.7} />
                           <div className="flex-1 min-w-0">
                             <span className="t-body block text-xs font-bold text-ink">CSV Statement (.csv)</span>
-                            <span className="t-meta block text-[11px]">Standard delimited table</span>
+                            <span className="t-meta block text-xs">Standard delimited table</span>
                           </div>
                         </button>
 
@@ -331,10 +330,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                           onClick={() => handleExport('excel')}
                           className="lg-row w-full text-left"
                         >
-                          <FileSpreadsheet className="w-4 h-4 text-pos shrink-0" strokeWidth={1.8} />
+                          <FileSpreadsheet className="w-4 h-4 text-pos shrink-0" strokeWidth={1.7} />
                           <div className="flex-1 min-w-0">
                             <span className="t-body block text-xs font-bold text-ink">Excel Spreadsheet (.xlsx)</span>
-                            <span className="t-meta block text-[11px]">Formatted with summaries</span>
+                            <span className="t-meta block text-xs">Formatted with summaries</span>
                           </div>
                         </button>
 
@@ -342,10 +341,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                           onClick={() => handleExport('pdf')}
                           className="lg-row w-full text-left"
                         >
-                          <FileText className="w-4 h-4 text-warn shrink-0" strokeWidth={1.8} />
+                          <FileText className="w-4 h-4 text-warn shrink-0" strokeWidth={1.7} />
                           <div className="flex-1 min-w-0">
                             <span className="t-body block text-xs font-bold text-ink">PDF Statement (.pdf)</span>
-                            <span className="t-meta block text-[11px]">Official formal statement</span>
+                            <span className="t-meta block text-xs">Official formal statement</span>
                           </div>
                         </button>
                       </div>
@@ -362,7 +361,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                   <ArrowUpRight className="w-3.5 h-3.5 text-pos" strokeWidth={1.7} />
                   <span>Total Inflow</span>
                 </div>
-                <div className="text-sm sm:text-base num font-bold text-pos mt-1">
+                <div className="text-sm sm:text-base num font-bold text-pos mt-1 whitespace-nowrap">
                   +{formatCurrency(selectedMonth.income, currency)}
                 </div>
               </div>
@@ -372,8 +371,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                   <ArrowDownRight className="w-3.5 h-3.5 text-neg" strokeWidth={1.7} />
                   <span>Total Outflow</span>
                 </div>
-                <div className="text-sm sm:text-base num font-bold text-neg mt-1">
-                  -{formatCurrency(selectedMonth.expense, currency)}
+                <div className="text-sm sm:text-base num font-bold text-neg mt-1 whitespace-nowrap">
+                  −{formatCurrency(selectedMonth.expense, currency)}
                 </div>
               </div>
 
@@ -382,7 +381,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                   Net Balance
                 </div>
                 <div
-                  className={`text-sm sm:text-base num font-bold mt-1 ${
+                  className={`text-sm sm:text-base num font-bold mt-1 whitespace-nowrap ${
                     selectedMonth.net > 0 ? 'text-pos' : selectedMonth.net < 0 ? 'text-neg' : 'text-ink'
                   }`}
                 >
@@ -395,7 +394,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                 <div className="text-xs text-ink-3">
                   Savings Retained
                 </div>
-                <div className="text-sm sm:text-base num font-bold text-ink mt-1">
+                <div className="text-sm sm:text-base num font-bold text-ink mt-1 whitespace-nowrap">
                   {selectedMonth.savingsRate}%
                 </div>
               </div>
@@ -403,23 +402,27 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
           </div>
 
           {/* Subtabs: Itemized Ledger vs Category Breakdown */}
-          <div className="px-4 sm:px-6 pt-4 border-b border-line">
-            <div className="lg-seg max-w-md">
+          <div className="px-4 sm:px-6 py-3 border-b border-line">
+            <div className="lg-seg" role="tablist" aria-label="Monthly statement views">
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeSubTab === 'ledger'}
                 onClick={() => setActiveSubTab('ledger')}
-                className={`lg-seg-btn ${activeSubTab === 'ledger' ? 'active' : ''}`}
+                className="flex items-center gap-1.5"
               >
-                <Receipt className="w-3.5 h-3.5 mr-1" strokeWidth={1.7} />
+                <Receipt className="w-3.5 h-3.5" strokeWidth={1.7} />
                 <span>Transactions ({selectedMonth.transactions.length})</span>
               </button>
 
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeSubTab === 'breakdown'}
                 onClick={() => setActiveSubTab('breakdown')}
-                className={`lg-seg-btn ${activeSubTab === 'breakdown' ? 'active' : ''}`}
+                className="flex items-center gap-1.5"
               >
-                <PieChart className="w-3.5 h-3.5 mr-1" strokeWidth={1.7} />
+                <PieChart className="w-3.5 h-3.5" strokeWidth={1.7} />
                 <span>Category Spend ({selectedMonth.categoryBreakdown.length})</span>
               </button>
             </div>
@@ -504,19 +507,19 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ onEditTx, onNavigateTo
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span
-                              className="w-3 h-3 rounded-full shrink-0"
+                              className="w-2.5 h-2.5 rounded-[3px] shrink-0"
                               style={{ backgroundColor: color }}
                               aria-hidden="true"
                             />
-                            <span className="t-card font-semibold text-ink truncate text-xs">
+                            <span className="t-card font-semibold text-ink truncate text-sm">
                               {cat.category}
                             </span>
                           </div>
                           <div className="text-right shrink-0 pl-3">
-                            <div className="num font-bold text-ink text-xs">
+                            <div className="num font-bold text-ink text-sm whitespace-nowrap">
                               {formatCurrency(cat.amount, currency)}
                             </div>
-                            <div className="num text-[11px] font-semibold text-ink-3 mt-0.5">
+                            <div className="num text-xs font-semibold text-ink-3 mt-0.5">
                               {cat.percentage}% of spend
                             </div>
                           </div>

@@ -44,12 +44,17 @@ export class LedgerMongoDbManager {
   private memAIMessages: { userId: string; timestamp: number }[] = [];
   private memAuditLogs: AuditLog[] = [];
   private memPinHash: string = '';
+  private lastMongoFailureAt = 0;
 
   public async getDb(): Promise<Db | null> {
     if (dbInstance) return dbInstance;
 
     const uri = process.env.MONGODB_URI;
     if (!uri || uri.trim() === '') {
+      return null;
+    }
+
+    if (this.lastMongoFailureAt && Date.now() - this.lastMongoFailureAt < 60_000) {
       return null;
     }
 
@@ -63,12 +68,14 @@ export class LedgerMongoDbManager {
         await client.connect();
       }
       dbInstance = client.db();
+      this.lastMongoFailureAt = 0;
       console.log(`[DATABASE] Connected to MongoDB Atlas: ${dbInstance.databaseName}`);
 
       await this.initDatabase(dbInstance);
       return dbInstance;
     } catch (err: any) {
       console.warn('[DATABASE] MongoDB connection notice:', err?.message || err);
+      this.lastMongoFailureAt = Date.now();
       client = null;
       dbInstance = null;
       return null;

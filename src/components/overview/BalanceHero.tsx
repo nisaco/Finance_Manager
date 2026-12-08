@@ -81,7 +81,6 @@ export const BalanceHero: React.FC<BalanceHeroProps> = ({
           <div className="p-5 sm:p-7 lg:p-8 relative z-10">
             <div className="flex items-start justify-between gap-3">
               <p className="t-eyebrow flex items-center">
-                <span className="w-2 h-2 rounded-full bg-accent inline-block mr-2 lg-pulse-dot" aria-hidden="true" />
                 Net balance
                 {profile?.name ? (
                   <span className="normal-case tracking-normal font-medium text-ink-4">
@@ -100,9 +99,9 @@ export const BalanceHero: React.FC<BalanceHeroProps> = ({
                 title={hidden ? 'Show balance' : 'Hide balance'}
               >
                 {hidden ? (
-                  <EyeOff className="w-[18px] h-[18px]" strokeWidth={1.7} />
+                  <EyeOff className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 ) : (
-                  <Eye className="w-[18px] h-[18px]" strokeWidth={1.7} />
+                  <Eye className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 )}
               </button>
             </div>
@@ -111,7 +110,7 @@ export const BalanceHero: React.FC<BalanceHeroProps> = ({
                 baseline, so the figure reads as one number with the part that
                 matters carrying the weight. */}
             <div className="mt-2.5 flex items-baseline select-none">
-              <span className="num mr-2.5 text-[clamp(1.125rem,2.4vw,1.625rem)] font-medium text-ink-3">
+              <span className="num mr-2 text-[clamp(1.125rem,2.4vw,1.625rem)] font-medium text-ink-3 -translate-y-[0.04em]">
                 {symbol}
               </span>
               {hidden ? (
@@ -155,7 +154,7 @@ export const BalanceHero: React.FC<BalanceHeroProps> = ({
             <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {actions.map(({ label, icon: Icon, onClick }) => (
                 <button key={label} type="button" onClick={onClick} className="lg-tile">
-                  <Icon className="w-[20px] h-[20px]" strokeWidth={1.7} aria-hidden="true" />
+                  <Icon className="w-[20px] h-[20px]" strokeWidth={1.75} aria-hidden="true" />
                   {label}
                 </button>
               ))}
@@ -183,14 +182,7 @@ export const BalanceHero: React.FC<BalanceHeroProps> = ({
             {/* Stated, not charted. A rate is one number; a bar for it adds a
                 shape to read without adding anything to know. */}
             <div className="flex items-center justify-between gap-4 py-3">
-              <span className="t-body inline-flex items-center gap-2.5">
-                <i
-                  aria-hidden="true"
-                  className="w-[7px] h-[7px] rounded-full shrink-0"
-                  style={{ background: 'var(--lg-ink-4)' }}
-                />
-                Savings rate
-              </span>
+              <span className="t-body">Savings rate</span>
               <span className="num text-[1.0625rem] font-bold shrink-0">
                 {hidden ? '••••' : rateLabel}
               </span>
@@ -219,26 +211,13 @@ const TONE_CLASS: Record<'pos' | 'neg' | 'ink', string> = {
   ink: 'text-ink',
 };
 
-const DOT_STYLE: Record<'pos' | 'neg' | 'ink', string> = {
-  pos: 'var(--lg-pos)',
-  neg: 'var(--lg-neg)',
-  ink: 'var(--lg-ink-4)',
-};
-
 const StatRow: React.FC<{
   label: string;
   value: string;
   tone: 'pos' | 'neg' | 'ink';
 }> = ({ label, value, tone }) => (
   <div className="flex items-center justify-between gap-4 py-3 border-b border-line last:border-b-0 hover:bg-surface/40 px-2 -mx-2 rounded-xl transition-colors">
-    <span className="t-body inline-flex items-center gap-2.5 min-w-0">
-      <i
-        aria-hidden="true"
-        className="w-[7px] h-[7px] rounded-full shrink-0"
-        style={{ background: DOT_STYLE[tone] }}
-      />
-      <span className="truncate">{label}</span>
-    </span>
+    <span className="t-body truncate min-w-0">{label}</span>
     <span className={`num text-[1.0625rem] font-bold shrink-0 ${TONE_CLASS[tone]}`}>{value}</span>
   </div>
 );

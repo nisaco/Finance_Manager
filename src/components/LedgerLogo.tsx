@@ -101,10 +101,10 @@ export const LedgerLogo: React.FC<LedgerLogoProps> = ({
 
       {showText && (
         <div className="flex flex-col">
-          <span className="font-display font-bold tracking-tight text-[#1A1A1A] dark:text-[#F3F4F6] text-base leading-none">
+          <span className="font-display font-bold tracking-tight text-ink text-base leading-none">
             Fimara
           </span>
-          <span className="text-[9px] tracking-widest uppercase text-[#6B7280] dark:text-[#9CA3AF] font-mono-num mt-0.5">
+          <span className="text-xs tracking-wider uppercase text-ink-3 font-mono-num mt-0.5 leading-none">
             Financial OS
           </span>
         </div>

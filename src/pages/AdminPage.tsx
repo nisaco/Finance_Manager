@@ -53,6 +53,8 @@ export const AdminPage: React.FC = () => {
 
   // User detail drilldown modal
   const [inspectingUserId, setInspectingUserId] = useState<string | null>(null);
+  const [userToDelete, setUserToDelete] = useState<{ id: string; username: string } | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
 
   useEffect(() => {
     loadAdminData();
@@ -125,16 +127,22 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleDeleteUser = async (userId: string, username: string) => {
-    if (!window.confirm(`Are you sure you want to permanently delete user "${username}" and all their profiles?`)) {
-      return;
-    }
+  const handleDeleteUser = (userId: string, username: string) => {
+    setUserToDelete({ id: userId, username });
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setIsDeletingUser(true);
     try {
-      await api.deleteUser(userId);
-      showNotification(`User "${username}" deleted`, 'success');
-      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      await api.deleteUser(userToDelete.id);
+      showNotification(`User "${userToDelete.username}" deleted`, 'success');
+      setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
+      setUserToDelete(null);
     } catch (err: any) {
       showNotification(err?.response?.data?.error || err.message || 'Failed to delete user', 'error');
+    } finally {
+      setIsDeletingUser(false);
     }
   };
 
@@ -177,7 +185,7 @@ export const AdminPage: React.FC = () => {
             <h1 className="t-title">
               Admin Portal Console
             </h1>
-            <span className="lg-tag lg-tag-pos text-[10px]">
+            <span className="lg-tag lg-tag-pos">
               Live Console
             </span>
           </div>
@@ -208,13 +216,13 @@ export const AdminPage: React.FC = () => {
             {/* Total Vaulted Savings */}
             <div className="lg-card p-4 sm:p-5">
               <div className="flex items-center justify-between text-ink-3 mb-2">
-                <span className="t-eyebrow text-[10px]">Vaulted Savings</span>
+                <span className="t-eyebrow">Vaulted Savings</span>
                 <PiggyBank className="w-4 h-4 text-pos" />
               </div>
-              <div className="text-2xl font-bold font-mono-num num tracking-tight text-ink">
+              <div className="text-2xl font-bold font-mono-num num tracking-tight text-ink whitespace-nowrap">
                 {stats ? formatCurrency(stats.totalSavingsVaultAmount, 'GHS') : '—'}
               </div>
-              <p className="t-meta text-[11px] mt-1">
+              <p className="t-meta text-xs mt-1">
                 Across {stats ? stats.totalUsers : users.length} registered accounts
               </p>
             </div>
@@ -222,13 +230,13 @@ export const AdminPage: React.FC = () => {
             {/* Platform Revenue & Fees */}
             <div className="lg-card p-4 sm:p-5">
               <div className="flex items-center justify-between text-ink-3 mb-2">
-                <span className="t-eyebrow text-[10px]">Platform Revenue</span>
+                <span className="t-eyebrow">Platform Revenue</span>
                 <TrendingUp className="w-4 h-4 text-accent" />
               </div>
-              <div className="text-2xl font-bold font-mono-num num tracking-tight text-ink">
+              <div className="text-2xl font-bold font-mono-num num tracking-tight text-ink whitespace-nowrap">
                 {stats ? formatCurrency(stats.totalFeesCollected, 'GHS') : '—'}
               </div>
-              <p className="t-meta text-[11px] mt-1">
+              <p className="t-meta text-xs mt-1">
                 2% standard fees + 10% early penalties
               </p>
             </div>
@@ -236,13 +244,13 @@ export const AdminPage: React.FC = () => {
             {/* Total Platform Users */}
             <div className="lg-card p-4 sm:p-5">
               <div className="flex items-center justify-between text-ink-3 mb-2">
-                <span className="t-eyebrow text-[10px]">Total Users</span>
+                <span className="t-eyebrow">Total Users</span>
                 <Users className="w-4 h-4 text-accent" />
               </div>
               <div className="text-2xl font-bold font-mono-num num tracking-tight text-ink">
                 {stats ? stats.totalUsers : users.length}
               </div>
-              <p className="t-meta text-[11px] mt-1">
+              <p className="t-meta text-xs mt-1">
                 Active platform account records
               </p>
             </div>
@@ -254,7 +262,7 @@ export const AdminPage: React.FC = () => {
                 : ''
             }`}>
               <div className="flex items-center justify-between text-ink-3 mb-2">
-                <span className="t-eyebrow text-[10px]">Pending Payouts</span>
+                <span className="t-eyebrow">Pending Payouts</span>
                 <Clock className={`w-4 h-4 ${pendingCount > 0 ? 'text-warn' : 'text-ink-4'}`} />
               </div>
               <div className="flex items-baseline gap-2">
@@ -262,26 +270,28 @@ export const AdminPage: React.FC = () => {
                   {pendingCount}
                 </span>
                 {pendingCount > 0 && (
-                  <span className="lg-tag text-[10px] bg-warn text-on-solid">Action Required</span>
+                  <span className="lg-tag bg-warn text-on-solid">Action Required</span>
                 )}
               </div>
-              <p className="t-meta text-[11px] mt-1">
+              <p className="t-meta text-xs mt-1">
                 Awaiting administrative payout transfer
               </p>
             </div>
           </div>
 
           {/* Navigation Switcher Tabs */}
-          <div className="flex items-center justify-between flex-wrap gap-3 border-b border-line pt-2">
-            <div className="lg-seg">
+          <div className="flex items-center justify-between flex-wrap gap-3 border-b border-line pt-2 pb-2">
+            <div className="lg-seg" role="tablist" aria-label="Admin portal sections">
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'withdrawals'}
                 onClick={() => setActiveTab('withdrawals')}
-                className={`lg-seg-btn flex items-center gap-1.5 ${activeTab === 'withdrawals' ? 'active' : ''}`}
+                className="flex items-center gap-1.5"
               >
                 <span>Withdrawals</span>
                 {pendingCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono-num num font-bold bg-warn text-on-solid">
+                  <span className="px-1.5 py-0.5 rounded-full text-xs font-mono-num num font-bold bg-warn text-on-solid">
                     {pendingCount}
                   </span>
                 )}
@@ -289,19 +299,23 @@ export const AdminPage: React.FC = () => {
 
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'users'}
                 onClick={() => setActiveTab('users')}
-                className={`lg-seg-btn flex items-center gap-1.5 ${activeTab === 'users' ? 'active' : ''}`}
+                className="flex items-center gap-1.5"
               >
                 <span>Users</span>
-                <span className="text-[10px] font-mono-num num text-ink-3">
+                <span className="text-xs font-mono-num num text-ink-3">
                   ({users.length})
                 </span>
               </button>
 
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'analytics'}
                 onClick={() => setActiveTab('analytics')}
-                className={`lg-seg-btn flex items-center gap-1.5 ${activeTab === 'analytics' ? 'active' : ''}`}
+                className="flex items-center gap-1.5"
               >
                 <span>Revenue &amp; Policy</span>
               </button>
@@ -382,17 +396,17 @@ export const AdminPage: React.FC = () => {
                           {/* Applicant & Target Details */}
                           <div className="space-y-2 min-w-0">
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded-full bg-sunken border border-line flex items-center justify-center font-bold text-xs text-ink shrink-0">
+                              <div className="w-9 h-9 rounded-xl bg-sunken border border-line flex items-center justify-center font-bold text-xs text-ink shrink-0">
                                 {req.userName.charAt(0).toUpperCase()}
                               </div>
                               <div className="min-w-0">
                                 <div className="text-xs font-bold text-ink flex items-center gap-2 flex-wrap">
                                   <span>{req.userName}</span>
-                                  <span className="text-[11px] font-normal text-ink-3 truncate">
+                                  <span className="text-xs font-normal text-ink-3 truncate">
                                     ({req.userEmail})
                                   </span>
                                 </div>
-                                <div className="t-meta text-[11px] flex items-center gap-2 mt-0.5 flex-wrap">
+                                <div className="t-meta text-xs flex items-center gap-2 mt-0.5 flex-wrap">
                                   <span>Target: <strong>{req.goalName}</strong></span>
                                   <span>•</span>
                                   <span className="font-mono-num num">
@@ -405,13 +419,13 @@ export const AdminPage: React.FC = () => {
                             {/* Payout Bank Details */}
                             <div className="p-3 rounded-xl bg-sunken border border-line text-xs font-mono-num space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="t-eyebrow text-[10px]">Channel:</span>
+                                <span className="t-eyebrow">Channel:</span>
                                 <span className="font-semibold text-ink">{req.payoutDetails.bankOrProvider}</span>
-                                <span className="t-eyebrow text-[10px] ml-2">Account:</span>
+                                <span className="t-eyebrow ml-2">Account:</span>
                                 <span className="font-bold text-ink num">{req.payoutDetails.accountNumber}</span>
                               </div>
-                              <div className="flex items-center gap-2 text-[11px] flex-wrap">
-                                <span className="t-eyebrow text-[10px]">Account Name:</span>
+                              <div className="flex items-center gap-2 text-xs flex-wrap">
+                                <span className="t-eyebrow">Account Name:</span>
                                 <span className="text-ink font-medium">{req.payoutDetails.accountName}</span>
                               </div>
                             </div>
@@ -420,23 +434,23 @@ export const AdminPage: React.FC = () => {
                           {/* Amounts, Status & Actions */}
                           <div className="flex flex-col sm:flex-row sm:items-center gap-4 lg:text-right shrink-0">
                             <div className="space-y-1 text-xs">
-                              <div className="t-meta text-[11px]">
-                                Requested: <span className="font-mono-num num font-semibold text-ink">{formatCurrency(req.requestedAmount || req.vaultAmount, req.currency)}</span>
+                              <div className="t-meta text-xs">
+                                Requested: <span className="font-mono-num num font-semibold text-ink whitespace-nowrap">{formatCurrency(req.requestedAmount || req.vaultAmount, req.currency)}</span>
                               </div>
                               {req.remainingVaultBalance !== undefined && req.remainingVaultBalance > 0 && (
-                                <div className="text-[10px] text-accent font-medium font-mono-num num">
+                                <div className="text-xs text-accent font-medium font-mono-num num whitespace-nowrap">
                                   Partial • Vault Keeps: {formatCurrency(req.remainingVaultBalance, req.currency)}
                                 </div>
                               )}
-                              <div className="t-meta text-[11px]">
-                                Fees &amp; Deductions: <span className="font-mono-num num text-pos">-{formatCurrency(req.feeAmount, req.currency)} ({req.totalFeePercent}%)</span>
+                              <div className="t-meta text-xs">
+                                Fees &amp; Deductions: <span className="font-mono-num num text-pos whitespace-nowrap">-{formatCurrency(req.feeAmount, req.currency)} ({req.totalFeePercent}%)</span>
                               </div>
                               {req.isEarlyWithdrawal && (
-                                <div className="text-[11px] text-neg font-medium font-mono-num num">
+                                <div className="text-xs text-neg font-medium font-mono-num num">
                                   Early Penalty Included ({req.earlyPenaltyPercent}%)
                                 </div>
                               )}
-                              <div className="text-sm font-bold font-mono-num num text-ink pt-1 border-t border-line">
+                              <div className="text-sm font-bold font-mono-num num text-ink pt-1 border-t border-line whitespace-nowrap">
                                 Net Payout: {formatCurrency(req.netPayoutAmount, req.currency)}
                               </div>
                             </div>
@@ -445,7 +459,7 @@ export const AdminPage: React.FC = () => {
                             <div className="flex flex-col gap-2 min-w-[140px]">
                               {isPending && (
                                 <>
-                                  <div className="lg-tag text-[10px] justify-center py-1 bg-warn-soft text-warn border border-warn-soft">
+                                  <div className="lg-tag lg-tag-warn justify-center py-1">
                                     <Clock className="w-3 h-3 mr-1" />
                                     <span>Awaiting Approval</span>
                                   </div>
@@ -473,23 +487,23 @@ export const AdminPage: React.FC = () => {
 
                               {isApproved && (
                                 <div className="space-y-1 text-left sm:text-right">
-                                  <span className="lg-tag lg-tag-pos text-[10px]">
+                                  <span className="lg-tag lg-tag-pos">
                                     <CheckCircle2 className="w-3 h-3 mr-1" />
                                     <span>Approved &amp; Paid</span>
                                   </span>
                                   {req.paystackTransferReference && (
-                                    <div className="t-meta text-[10px] font-mono-num flex items-center justify-start sm:justify-end gap-1 mt-1">
+                                    <div className="t-meta text-xs font-mono-num flex items-center justify-start sm:justify-end gap-1 mt-1">
                                       <span>Ref: {req.paystackTransferReference.slice(0, 12)}...</span>
                                       <button
                                         type="button"
                                         onClick={() => copyToClipboard(req.paystackTransferReference!)}
                                         title="Copy full reference"
-                                        className="p-1 hover:text-ink"
+                                        className="p-1.5 hover:text-ink"
                                       >
                                         {copiedRef === req.paystackTransferReference ? (
-                                          <Check className="w-3 h-3 text-pos" />
+                                          <Check className="w-3.5 h-3.5 text-pos" />
                                         ) : (
-                                          <Copy className="w-3 h-3" />
+                                          <Copy className="w-3.5 h-3.5" />
                                         )}
                                       </button>
                                     </div>
@@ -499,13 +513,13 @@ export const AdminPage: React.FC = () => {
 
                               {isRejected && (
                                 <div className="space-y-1 text-left sm:text-right">
-                                  <span className="lg-tag text-[10px] bg-neg-soft text-neg border border-neg-soft">
+                                  <span className="lg-tag lg-tag-neg">
                                     <XCircle className="w-3 h-3 mr-1" />
                                     <span>Rejected</span>
                                   </span>
                                   {req.adminNotes && (
-                                    <p className="t-meta text-[10px] italic">
-                                      "{req.adminNotes}"
+                                    <p className="t-meta text-xs">
+                                      {req.adminNotes}
                                     </p>
                                   )}
                                 </div>
@@ -559,12 +573,12 @@ export const AdminPage: React.FC = () => {
                             <div className="font-semibold text-xs text-ink flex items-center gap-1.5">
                               <span className="truncate">{u.username}</span>
                               {isCurrent && (
-                                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-solid text-on-solid font-mono-num shrink-0">
+                                <span className="lg-tag lg-tag-accent shrink-0">
                                   You
                                 </span>
                               )}
                             </div>
-                            <div className="t-meta text-[11px] truncate">
+                            <div className="t-meta text-xs truncate">
                               {u.email}
                             </div>
                           </div>
@@ -584,16 +598,16 @@ export const AdminPage: React.FC = () => {
 
                       <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-sunken border border-line text-center text-xs">
                         <div>
-                          <span className="t-eyebrow text-[9px] block">Profiles</span>
+                          <span className="t-eyebrow block">Profiles</span>
                           <span className="font-mono-num num font-bold text-ink">{u.profilesCount}</span>
                         </div>
                         <div>
-                          <span className="t-eyebrow text-[9px] block">Transactions</span>
+                          <span className="t-eyebrow block">Transactions</span>
                           <span className="font-mono-num num font-bold text-ink">{u.transactionsCount}</span>
                         </div>
                         <div>
-                          <span className="t-eyebrow text-[9px] block">Holdings</span>
-                          <span className="font-mono-num num font-bold text-ink text-[11px] truncate block">
+                          <span className="t-eyebrow block">Holdings</span>
+                          <span className="font-mono-num num font-bold text-ink text-xs truncate block whitespace-nowrap">
                             {formatCurrency(u.netBalance || (u as any).totalBalance || 0)}
                           </span>
                         </div>
@@ -628,7 +642,7 @@ export const AdminPage: React.FC = () => {
               {/* Desktop Table View (>= md) */}
               <div className="hidden md:block overflow-x-auto rounded-xl border border-line bg-surface shadow-xs">
                 <table className="w-full divide-y divide-line text-left text-xs">
-                  <thead className="bg-sunken text-ink-3 uppercase font-mono-num text-[10px] font-bold tracking-wider">
+                  <thead className="bg-sunken text-ink-3 uppercase font-mono-num text-xs font-bold tracking-wider">
                     <tr>
                       <th className="py-3 px-4">User</th>
                       <th className="py-3 px-4">Role</th>
@@ -670,12 +684,12 @@ export const AdminPage: React.FC = () => {
                                     {u.username}
                                   </span>
                                   {isCurrent && (
-                                    <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-solid text-on-solid font-mono-num">
+                                    <span className="lg-tag lg-tag-accent">
                                       You
                                     </span>
                                   )}
                                 </div>
-                                <div className="t-meta text-[11px] truncate max-w-[180px]">
+                                <div className="t-meta text-xs truncate max-w-[180px]">
                                   {u.email}
                                 </div>
                               </div>
@@ -703,7 +717,7 @@ export const AdminPage: React.FC = () => {
                             {u.transactionsCount}
                           </td>
 
-                          <td className="py-3 px-4 font-mono-num num font-bold text-xs text-ink">
+                          <td className="py-3 px-4 font-mono-num num font-bold text-xs text-ink whitespace-nowrap">
                             {formatCurrency(u.netBalance || (u as any).totalBalance || 0)}
                           </td>
 
@@ -746,37 +760,37 @@ export const AdminPage: React.FC = () => {
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="lg-card p-5 space-y-2">
-                  <span className="t-eyebrow text-[10px] block">
+                  <span className="t-eyebrow block">
                     Standard Withdrawal Fees (2%)
                   </span>
-                  <div className="text-2xl font-bold font-mono-num num text-ink">
+                  <div className="text-2xl font-bold font-mono-num num text-ink whitespace-nowrap">
                     {stats ? formatCurrency(stats.totalFeesCollected, 'GHS') : '—'}
                   </div>
-                  <p className="t-meta text-[11px]">
+                  <p className="t-meta text-xs">
                     Automatically deducted on mature target unlocks
                   </p>
                 </div>
 
                 <div className="lg-card p-5 space-y-2">
-                  <span className="t-eyebrow text-[10px] block">
+                  <span className="t-eyebrow block">
                     Total Fees &amp; Penalties Collected
                   </span>
-                  <div className="text-2xl font-bold font-mono-num num text-ink">
+                  <div className="text-2xl font-bold font-mono-num num text-ink whitespace-nowrap">
                     {stats ? formatCurrency(stats.totalFeesCollected, 'GHS') : '—'}
                   </div>
-                  <p className="t-meta text-[11px]">
+                  <p className="t-meta text-xs">
                     Automatically retained from completed vault payouts
                   </p>
                 </div>
 
                 <div className="lg-card p-5 space-y-2">
-                  <span className="t-eyebrow text-[10px] text-pos block">
+                  <span className="t-eyebrow text-pos block">
                     Platform Vault Balance
                   </span>
-                  <div className="text-2xl font-bold font-mono-num num text-pos">
+                  <div className="text-2xl font-bold font-mono-num num text-pos whitespace-nowrap">
                     {stats ? formatCurrency(stats.totalSavingsVaultAmount, 'GHS') : '—'}
                   </div>
-                  <p className="t-meta text-[11px]">
+                  <p className="t-meta text-xs">
                     Liquid capital held across user lockboxes
                   </p>
                 </div>
@@ -799,8 +813,14 @@ export const AdminPage: React.FC = () => {
       {approvingId && (() => {
         const approvingReq = withdrawals.find((w) => w.id === approvingId);
         return (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/60 backdrop-blur-xs animate-in fade-in" role="dialog" aria-modal="true">
-            <div className="w-full max-w-md lg-card p-6 space-y-4 rounded-t-[24px] sm:rounded-2xl pb-[max(env(safe-area-inset-bottom,0px),1.5rem)] sm:pb-6">
+          <div
+            className="lg-scrim"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => !isProcessing && setApprovingId(null)}
+          >
+            <div className="lg-sheet p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+              <div className="lg-sheet-grip" />
               <div className="flex items-center justify-between border-b border-line pb-3">
                 <h3 className="t-card font-bold flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-pos" />
@@ -822,38 +842,38 @@ export const AdminPage: React.FC = () => {
 
               {approvingReq && (
                 <div className="p-3.5 rounded-xl bg-sunken border border-line space-y-2 text-xs">
-                  <div className="flex justify-between items-center">
-                    <span className="t-meta text-[11px]">Account Holder:</span>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="t-meta text-xs">Account Holder:</span>
                     <span className="font-bold text-ink">
                       {approvingReq.accountName || approvingReq.userName}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="t-meta text-[11px]">Payout Destination:</span>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="t-meta text-xs">Payout Destination:</span>
                     <span className="font-semibold font-mono-num text-ink">
                       {approvingReq.bankName} • {approvingReq.accountNumber}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="t-meta text-[11px]">Savings Vault:</span>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="t-meta text-xs">Savings Vault:</span>
                     <span className="text-ink font-medium">
                       {approvingReq.goalName}
                     </span>
                   </div>
-                  <div className="pt-2 border-t border-line flex justify-between items-baseline">
+                  <div className="pt-2 border-t border-line flex justify-between items-baseline gap-2">
                     <span className="text-xs font-bold text-ink">Net Payout to Send:</span>
-                    <span className="text-sm font-bold font-mono-num num text-pos">
+                    <span className="text-sm font-bold font-mono-num num text-pos whitespace-nowrap">
                       {formatCurrency(approvingReq.netPayoutAmount, approvingReq.currency)}
                     </span>
                   </div>
                 </div>
               )}
 
-              <p className="t-meta text-[11px] leading-relaxed">
+              <p className="t-meta text-xs leading-relaxed">
                 The funds were already deducted from the user's vault upon submission. Clicking confirm will mark this payout as completed and paid.
               </p>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-line">
                 <button
                   type="button"
                   onClick={() => setApprovingId(null)}
@@ -878,8 +898,14 @@ export const AdminPage: React.FC = () => {
 
       {/* REJECTION MODAL */}
       {rejectingId && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/60 backdrop-blur-xs animate-in fade-in" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md lg-card p-6 space-y-4 rounded-t-[24px] sm:rounded-2xl pb-[max(env(safe-area-inset-bottom,0px),1.5rem)] sm:pb-6">
+        <div
+          className="lg-scrim"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isProcessing && setRejectingId(null)}
+        >
+          <div className="lg-sheet p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-sheet-grip" />
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h3 className="t-card font-bold flex items-center gap-2">
                 <XCircle className="w-4 h-4 text-neg" />
@@ -914,7 +940,7 @@ export const AdminPage: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-line">
               <button
                 type="button"
                 onClick={() => setRejectingId(null)}
@@ -929,6 +955,53 @@ export const AdminPage: React.FC = () => {
                 className="lg-btn lg-btn-danger text-xs"
               >
                 {isProcessing ? 'Rejecting...' : 'Reject Request'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE USER CONFIRMATION MODAL */}
+      {userToDelete && (
+        <div
+          className="lg-scrim"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isDeletingUser && setUserToDelete(null)}
+        >
+          <div className="lg-sheet p-6 space-y-4 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-sheet-grip" />
+            <div className="flex items-start space-x-3">
+              <div className="p-2.5 rounded-xl bg-neg-soft text-neg border border-line shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-ink">
+                  Delete user "@{userToDelete.username}"?
+                </h3>
+                <p className="text-xs text-ink-3 leading-relaxed">
+                  This permanently deletes the account and all associated profiles and ledger records. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-line">
+              <button
+                type="button"
+                onClick={() => setUserToDelete(null)}
+                disabled={isDeletingUser}
+                className="lg-btn lg-btn-quiet text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteUser}
+                disabled={isDeletingUser}
+                className="lg-btn lg-btn-danger text-xs"
+              >
+                {isDeletingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isDeletingUser ? 'Deleting...' : 'Delete Permanently'}</span>
               </button>
             </div>
           </div>

@@ -10,6 +10,7 @@ import {
   saveOfflineLedgerData,
 } from '../../services/offlineSync';
 import { haptic } from '../../utils/haptics';
+import { SpinnerCheckButton } from '../common/TactileControls';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -54,9 +55,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [note, setNote] = useState('');
   const [recurring, setRecurring] = useState<'none' | 'weekly' | 'monthly'>('none');
   const [currency, setCurrency] = useState('GHS');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<'idle' | 'loading' | 'success'>('idle');
+  const [isShaking, setIsShaking] = useState(false);
+
+  const triggerShake = () => {
+    setIsShaking(false);
+    requestAnimationFrame(() => setIsShaking(true));
+    setTimeout(() => setIsShaking(false), 380);
+  };
 
   useEffect(() => {
+    setSubmitStatus('idle');
+    setIsShaking(false);
     if (initialData) {
       setType(initialData.type);
       setAmount(initialData.amount.toString());
@@ -88,11 +98,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     const numAmount = parseFloat(amount);
     if (!numAmount || numAmount <= 0) {
       haptic.warning();
+      triggerShake();
       notify('Please enter a valid amount', 'error');
       return;
     }
 
-    setIsSubmitting(true);
+    setSubmitStatus('loading');
     try {
       const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
 
@@ -139,8 +150,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           notify('Transaction recorded offline · Will sync when reconnected');
         }
         haptic.success();
+        setSubmitStatus('success');
         await refreshData();
-        onClose();
+        setTimeout(() => {
+          onClose();
+        }, 400);
         return;
       }
 
@@ -180,8 +194,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           notify('Transaction added to ledger');
         }
       }
+      setSubmitStatus('success');
       await refreshData();
-      onClose();
+      setTimeout(() => {
+        onClose();
+      }, 400);
     } catch (err: any) {
       haptic.error();
       // If network failure occurred in-flight, fallback to offline queue
@@ -212,14 +229,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             saveOfflineLedgerData(user.id, activeProfile.id, cached);
           }
         }
+        setSubmitStatus('success');
         notify('Network dropped. Transaction queued offline · Will sync when reconnected');
         await refreshData();
-        onClose();
+        setTimeout(() => {
+          onClose();
+        }, 400);
       } else {
+        setSubmitStatus('idle');
+        triggerShake();
         notify(err.message || 'Failed to save transaction', 'error');
       }
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
@@ -229,20 +249,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/60 backdrop-blur-xs transition-opacity"
+      className="lg-scrim"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tx-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div
-        className="fixed inset-0"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div className="lg-card relative z-10 w-full max-w-lg rounded-t-[24px] sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] border border-line bg-surface p-0 pt-[max(env(safe-area-inset-top,0px),0.25rem)] sm:pt-0 animate-in fade-in-50 slide-in-from-bottom-6 sm:zoom-in-95 duration-200">
-        {/* iOS Drag Handle on mobile */}
-        <div className="w-10 h-1 rounded-full bg-ink-4/35 mx-auto mt-2.5 mb-1 sm:hidden shrink-0" aria-hidden="true" />
+      <div className={`lg-sheet relative z-10 max-w-lg overflow-hidden flex flex-col max-h-[92vh] sm:max-h-[88vh] p-0 pt-[max(env(safe-area-inset-top,0px),0.25rem)] sm:pt-0 ${isShaking ? 'lg-shake' : ''}`}>
+        <div className="lg-sheet-grip sm:hidden shrink-0" aria-hidden="true" />
 
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
@@ -265,7 +281,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <h2 id="tx-modal-title" className="t-card font-bold truncate">
                 {initialData ? 'Edit Ledger Entry' : 'Record Transaction'}
               </h2>
-              <p className="t-meta text-[11px] truncate">
+              <p className="t-meta text-xs truncate">
                 {type === 'expense' ? 'Record money spent / outflow' : 'Record money received / inflow'}
               </p>
             </div>
@@ -295,11 +311,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <ReceiptText className="w-4 h-4 text-ink-2 group-hover:text-accent" strokeWidth={1.8} />
                 </div>
                 <div className="truncate">
-                  <span className="text-xs font-bold text-ink flex items-center gap-1.5 truncate">
-                    <span>Scan Receipt or Paste MoMo SMS</span>
-                    <span className="text-[9px] font-mono-num px-1.5 py-0.5 rounded bg-surface border border-line text-ink-2 uppercase font-semibold">Auto-Fill</span>
+                  <span className="text-xs font-bold text-ink block truncate">
+                    Scan Receipt or Paste MoMo SMS
                   </span>
-                  <span className="text-[11px] text-ink-3 block truncate">
+                  <span className="text-xs text-ink-3 block truncate">
                     Extract amount, merchant &amp; category from alert or receipt
                   </span>
                 </div>
@@ -311,17 +326,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           {/* Income vs Expense Toggle */}
-          <div className="lg-seg" role="tablist" aria-label="Transaction Type">
+          <div className="lg-seg w-full" role="tablist" aria-label="Transaction Type">
             <button
               type="button"
               role="tab"
               aria-selected={type === 'expense'}
               onClick={() => handleTypeChange('expense')}
-              className={`lg-seg-btn flex items-center justify-center gap-2 ${
-                type === 'expense' ? 'active !text-neg font-semibold' : ''
-              }`}
+              className="flex-1 flex items-center justify-center gap-2"
             >
-              <ArrowDownRight className="w-4 h-4" strokeWidth={2} />
+              <ArrowDownRight className={`w-4 h-4 ${type === 'expense' ? 'text-neg' : 'text-ink-3'}`} strokeWidth={2} />
               <span>Expense (Money out)</span>
             </button>
 
@@ -330,11 +343,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               role="tab"
               aria-selected={type === 'income'}
               onClick={() => handleTypeChange('income')}
-              className={`lg-seg-btn flex items-center justify-center gap-2 ${
-                type === 'income' ? 'active !text-pos font-semibold' : ''
-              }`}
+              className="flex-1 flex items-center justify-center gap-2"
             >
-              <ArrowUpRight className="w-4 h-4" strokeWidth={2} />
+              <ArrowUpRight className={`w-4 h-4 ${type === 'income' ? 'text-pos' : 'text-ink-3'}`} strokeWidth={2} />
               <span>Income (Money in)</span>
             </button>
           </div>
@@ -443,7 +454,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-4 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] border-t border-line shrink-0">
+          <div className="flex items-start justify-end gap-2.5 pt-4 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] border-t border-line shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -451,13 +462,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             >
               Cancel
             </button>
-            <button
+            <SpinnerCheckButton
               type="submit"
-              disabled={isSubmitting}
+              status={submitStatus}
+              idleContent={initialData ? 'Update Entry' : 'Post to Ledger'}
+              loadingLabel="Saving..."
+              successLabel={initialData ? 'Updated' : 'Posted'}
+              disabled={!amount || parseFloat(amount) <= 0}
+              disabledReason="Enter an amount greater than 0 to post"
               className="lg-btn lg-btn-solid text-xs"
-            >
-              {isSubmitting ? 'Saving...' : initialData ? 'Update Entry' : 'Post to Ledger'}
-            </button>
+            />
           </div>
         </form>
       </div>

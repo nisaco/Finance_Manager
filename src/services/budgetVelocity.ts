@@ -24,8 +24,10 @@ export interface BudgetVelocityMetrics {
   // Velocity & Projection
   dailyBurnRate: number;
   dailySafeAllowance: number;
+  safeDailyRemaining: number;
   projectedMonthEndSpend: number;
   velocityRatio: number; // e.g. 1.35 = 35% faster than day of month implies
+  burnVelocityRatio: number;
   
   // Threshold & Health Flags
   isOverLimit: boolean;
@@ -35,6 +37,7 @@ export interface BudgetVelocityMetrics {
   
   // Projections & Insights
   estimatedExhaustionDay: number | null; // e.g., 22
+  projectedExhaustionDay: number | null;
   statusHeadline: string;
   statusBadge: string;
   statusTone: 'pos' | 'warn' | 'neg' | 'ink';
@@ -54,6 +57,8 @@ export interface OverallVelocitySummary {
   healthyCount: number;
   overallStatusHeadline: string;
   overallTone: 'pos' | 'warn' | 'neg' | 'ink';
+  isBurningFast: boolean;
+  burnVelocityRatio: number;
 }
 
 export function calculateBudgetVelocity(budget: Budget, refDate: Date = new Date()): BudgetVelocityMetrics {
@@ -136,13 +141,16 @@ export function calculateBudgetVelocity(budget: Budget, refDate: Date = new Date
     monthProgressPct,
     dailyBurnRate,
     dailySafeAllowance,
+    safeDailyRemaining: dailySafeAllowance,
     projectedMonthEndSpend,
     velocityRatio,
+    burnVelocityRatio: Number(velocityRatio.toFixed(2)),
     isOverLimit,
     isNearLimit,
     isBurningFast,
     isFrozen,
     estimatedExhaustionDay,
+    projectedExhaustionDay: estimatedExhaustionDay,
     statusHeadline,
     statusBadge,
     statusTone,
@@ -190,6 +198,12 @@ export function calculateOverallVelocity(budgets: Budget[], refDate: Date = new 
     overallStatusHeadline = 'No category limits set for this period';
   }
 
+  const baselinePct = Math.max(1, monthProgressPct);
+  const burnVelocityRatio = Number((overallPercentage / baselinePct).toFixed(2));
+  const isBurningFast =
+    (hotCategoriesCount > 0 || (burnVelocityRatio >= 1.25 && totalSpent > 0)) &&
+    overallPercentage < 100;
+
   return {
     totalLimit,
     totalSpent,
@@ -204,6 +218,8 @@ export function calculateOverallVelocity(budgets: Budget[], refDate: Date = new 
     healthyCount,
     overallStatusHeadline,
     overallTone,
+    isBurningFast,
+    burnVelocityRatio,
   };
 }
 

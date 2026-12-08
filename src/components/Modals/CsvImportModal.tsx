@@ -78,8 +78,17 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-surface border border-line rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Import Transactions"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lg-sheet max-w-lg overflow-hidden flex flex-col max-h-[92vh] p-0">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0 bg-surface">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-sunken border border-line flex items-center justify-center text-ink shrink-0">
@@ -137,7 +146,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ isOpen, onClose 
                     setFileName(null);
                     setParsedCount(null);
                   }}
-                  className="text-xs text-ink-muted hover:text-ink underline"
+                  className="text-xs text-ink-3 hover:text-ink underline"
                 >
                   Clear
                 </button>

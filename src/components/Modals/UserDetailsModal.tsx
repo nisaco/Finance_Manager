@@ -32,11 +32,13 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isUpdatingRole, setIsUpdatingRole] = useState(false);
+  const [pendingRoleChange, setPendingRoleChange] = useState<'admin' | 'user' | null>(null);
 
   useEffect(() => {
     if (!isOpen || !userId) {
       setData(null);
       setError(null);
+      setPendingRoleChange(null);
       return;
     }
 
@@ -66,24 +68,24 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleRoleToggle = async () => {
+  const handleRoleToggle = () => {
     if (!data?.user) return;
     const newRole = data.user.role === 'admin' ? 'user' : 'admin';
-    const confirmText =
-      newRole === 'admin'
-        ? `Grant Administrator privileges to @${data.user.username}?`
-        : `Demote @${data.user.username} to standard User?`;
+    setPendingRoleChange(newRole);
+  };
 
-    if (!window.confirm(confirmText)) return;
+  const confirmRoleChange = async () => {
+    if (!data?.user || !pendingRoleChange) return;
 
     try {
       setIsUpdatingRole(true);
-      await api.updateUserRole(data.user.id, newRole);
+      await api.updateUserRole(data.user.id, pendingRoleChange);
       setData((prev: any) => ({
         ...prev,
-        user: { ...prev.user, role: newRole },
+        user: { ...prev.user, role: pendingRoleChange },
       }));
-      showNotification(`Role updated to ${newRole === 'admin' ? 'Administrator' : 'Standard User'}`);
+      showNotification(`Role updated to ${pendingRoleChange === 'admin' ? 'Administrator' : 'Standard User'}`);
+      setPendingRoleChange(null);
       if (onRoleChanged) onRoleChanged();
     } catch (err: any) {
       showNotification(err.message || 'Failed to change role');
@@ -101,36 +103,47 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
   const isCurrentAdmin = user?.id === currentAdmin?.id;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="w-full max-w-3xl max-h-[92vh] flex flex-col bg-surface border border-line rounded-2xl shadow-2xl overflow-hidden">
+    <div
+      className="lg-scrim z-50 animate-in fade-in duration-150"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="user-details-title"
+    >
+      <div
+        className="lg-sheet max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-line flex items-start justify-between gap-3 bg-surface">
+        <div className="p-4 sm:p-5 border-b border-line flex items-start justify-between gap-3 bg-surface shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-base shrink-0 ${
+              className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-base shrink-0 border ${
                 user?.role === 'admin'
-                  ? 'bg-amber-500/20 text-warn border border-warn/30'
-                  : 'bg-sunken text-ink border border-line'
+                  ? 'bg-warn-soft text-warn border-line'
+                  : 'bg-sunken text-ink border-line'
               }`}
             >
               {user?.username ? user.username.charAt(0).toUpperCase() : <UserIcon className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="t-card truncate">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 id="user-details-title" className="t-card truncate">
                   {user?.username || 'User Profile'}
                 </h2>
                 {user?.role === 'admin' ? (
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-warn border border-warn/30 text-[10px] font-bold uppercase tracking-wider num">
+                  <span className="lg-tag lg-tag-warn num">
                     Admin
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-md bg-pos-soft text-pos border border-pos-soft text-[10px] font-semibold">
+                  <span className="lg-tag lg-tag-pos">
                     Standard User
                   </span>
                 )}
                 {isCurrentAdmin && (
-                  <span className="px-2 py-0.5 rounded-md bg-solid text-on-solid text-[10px] num">
+                  <span className="lg-tag bg-solid border-transparent text-on-solid num">
                     You
                   </span>
                 )}
@@ -153,47 +166,41 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
         </div>
 
         {/* Modal Navigation Tabs */}
-        <div className="flex items-center border-b border-line px-4 sm:px-5 bg-sunken overflow-x-auto no-scrollbar touch-pan-x gap-2 py-1.5">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              activeTab === 'overview'
-                ? 'bg-surface text-ink font-bold shadow-xs'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            Overview &amp; Holdings
-          </button>
-          <button
-            onClick={() => setActiveTab('profiles')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              activeTab === 'profiles'
-                ? 'bg-surface text-ink font-bold shadow-xs'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            Profiles ({profiles.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('vaults')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              activeTab === 'vaults'
-                ? 'bg-surface text-ink font-bold shadow-xs'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            Savings Vaults ({goals.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('transactions')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              activeTab === 'transactions'
-                ? 'bg-surface text-ink font-bold shadow-xs'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            Recent Transactions ({transactions.length})
-          </button>
+        <div className="px-4 sm:px-5 py-2.5 border-b border-line bg-sunken shrink-0">
+          <div className="lg-seg w-full" role="tablist" aria-label="User detail sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'overview'}
+              onClick={() => setActiveTab('overview')}
+            >
+              Overview &amp; Holdings
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'profiles'}
+              onClick={() => setActiveTab('profiles')}
+            >
+              Profiles ({profiles.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'vaults'}
+              onClick={() => setActiveTab('vaults')}
+            >
+              Savings Vaults ({goals.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'transactions'}
+              onClick={() => setActiveTab('transactions')}
+            >
+              Recent Transactions ({transactions.length})
+            </button>
+          </div>
         </div>
 
         {/* Modal Body Content */}
@@ -220,7 +227,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                       <span className="t-eyebrow block mb-1">
                         Net Ledger Balance
                       </span>
-                      <div className="text-sm sm:text-base font-bold num text-ink">
+                      <div className="text-sm sm:text-base font-bold num text-ink whitespace-nowrap">
                         {formatCurrency(stats?.totalLedgerBalance || 0)}
                       </div>
                     </div>
@@ -229,7 +236,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                       <span className="t-eyebrow text-pos block mb-1">
                         Total Inflow
                       </span>
-                      <div className="text-sm sm:text-base font-bold num text-pos">
+                      <div className="text-sm sm:text-base font-bold num text-pos whitespace-nowrap">
                         {formatCurrency(stats?.totalInflow || 0)}
                       </div>
                     </div>
@@ -238,7 +245,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                       <span className="t-eyebrow text-neg block mb-1">
                         Total Outflow
                       </span>
-                      <div className="text-sm sm:text-base font-bold num text-neg">
+                      <div className="text-sm sm:text-base font-bold num text-neg whitespace-nowrap">
                         {formatCurrency(stats?.totalOutflow || 0)}
                       </div>
                     </div>
@@ -247,7 +254,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                       <span className="t-eyebrow text-accent block mb-1">
                         Saved in Vaults
                       </span>
-                      <div className="text-sm sm:text-base font-bold num text-accent">
+                      <div className="text-sm sm:text-base font-bold num text-accent whitespace-nowrap">
                         {formatCurrency(stats?.totalVaults || 0)}
                       </div>
                     </div>
@@ -286,23 +293,23 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                           key={p.id}
                           className="p-3.5 rounded-xl border border-line bg-surface space-y-2"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="t-card">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="t-card truncate">
                               {p.name}
                             </span>
-                            <span className="px-2 py-0.5 rounded-md bg-sunken text-[10px] num font-semibold border border-line">
+                            <span className="lg-tag num">
                               {p.displayCurrency || 'GHS'}
                             </span>
                           </div>
-                          <div className="flex items-baseline justify-between">
+                          <div className="flex items-baseline justify-between gap-2">
                             <span className="t-meta">Net Balance:</span>
-                            <span className="text-sm font-bold num text-ink">
+                            <span className="text-sm font-bold num text-ink whitespace-nowrap">
                               {formatCurrency(p.netBalance || 0, p.displayCurrency)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between t-meta num pt-1.5 border-t border-line">
-                            <span className="text-pos">+{formatCurrency(p.totalIncome || 0, p.displayCurrency)}</span>
-                            <span className="text-neg">-{formatCurrency(p.totalExpense || 0, p.displayCurrency)}</span>
+                          <div className="flex items-center justify-between gap-2 t-meta num pt-1.5 border-t border-line">
+                            <span className="text-pos whitespace-nowrap">+{formatCurrency(p.totalIncome || 0, p.displayCurrency)}</span>
+                            <span className="text-neg whitespace-nowrap">-{formatCurrency(p.totalExpense || 0, p.displayCurrency)}</span>
                           </div>
                         </div>
                       ))}
@@ -344,19 +351,19 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                             <span className="t-eyebrow block mb-0.5">
                               Net Balance
                             </span>
-                            <span className="num font-bold text-ink">
+                            <span className="num font-bold text-ink whitespace-nowrap">
                               {formatCurrency(p.netBalance || 0, p.displayCurrency)}
                             </span>
                           </div>
                           <div>
                             <span className="t-eyebrow text-pos block mb-0.5">Total Inflow</span>
-                            <span className="num font-semibold text-pos">
+                            <span className="num font-semibold text-pos whitespace-nowrap">
                               {formatCurrency(p.totalIncome || 0, p.displayCurrency)}
                             </span>
                           </div>
                           <div>
                             <span className="t-eyebrow text-neg block mb-0.5">Total Outflow</span>
-                            <span className="num font-semibold text-neg">
+                            <span className="num font-semibold text-neg whitespace-nowrap">
                               {formatCurrency(p.totalExpense || 0, p.displayCurrency)}
                             </span>
                           </div>
@@ -404,14 +411,14 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                           </div>
 
                           {/* Zero progress bar: Discrete figures */}
-                          <div className="flex items-center justify-between text-xs num py-1 bg-sunken px-3 rounded-lg border border-line">
-                            <span className="text-ink-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs num py-1.5 bg-sunken px-3 rounded-lg border border-line">
+                            <span className="text-ink-2 whitespace-nowrap">
                               Saved: <strong className="text-ink">{formatCurrency(g.current || 0, g.currency)}</strong>
                             </span>
-                            <span className="text-ink-2">
+                            <span className="text-ink-2 whitespace-nowrap">
                               Target: <strong className="text-ink">{formatCurrency(g.target || 0, g.currency)}</strong>
                             </span>
-                            <span className="text-ink-3">
+                            <span className="text-ink-3 whitespace-nowrap">
                               Left: <strong className="text-ink-2">{formatCurrency(remaining, g.currency)}</strong>
                             </span>
                           </div>
@@ -439,7 +446,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                   ) : (
                     <div className="overflow-x-auto overscroll-x-contain touch-pan-x border border-line rounded-xl">
                       <table className="min-w-[620px] w-full text-left text-xs divide-y divide-line">
-                        <thead className="bg-sunken text-ink-3 uppercase num text-[10px] font-bold">
+                        <thead className="bg-sunken text-ink-3 uppercase num text-xs font-bold">
                           <tr>
                             <th className="py-2.5 px-3">Date</th>
                             <th className="py-2.5 px-3">Description / Note</th>
@@ -455,14 +462,14 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                                 key={tx.id}
                                 className="hover:bg-sunken transition-colors"
                               >
-                                <td className="py-2.5 px-3 num text-[11px] whitespace-nowrap text-ink-3">
+                                <td className="py-2.5 px-3 num text-xs whitespace-nowrap text-ink-3">
                                   {tx.date ? new Date(tx.date).toLocaleDateString() : 'N/A'}
                                 </td>
                                 <td className="py-2.5 px-3 font-medium max-w-[200px] truncate">
                                   {tx.note || tx.description || 'Transaction'}
                                 </td>
                                 <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded-md bg-sunken text-[10px] text-ink-3 num border border-line">
+                                  <span className="lg-tag num">
                                     {tx.category || 'General'}
                                   </span>
                                 </td>
@@ -490,7 +497,7 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
         </div>
 
         {/* Modal Footer / Administrative Controls */}
-        <div className="p-4 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-3 bg-surface">
+        <div className="p-4 border-t border-line flex flex-col sm:flex-row items-center justify-between gap-3 bg-surface shrink-0">
           <div className="t-meta num">
             Administrative control center for @{user?.username || 'user'}
           </div>
@@ -501,11 +508,11 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                 type="button"
                 onClick={handleRoleToggle}
                 disabled={isUpdatingRole}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                className={
                   user.role === 'admin'
-                    ? 'border-warn/30 bg-amber-500/10 text-warn hover:bg-amber-500/20'
-                    : 'border-line bg-sunken text-ink hover:bg-surface'
-                } disabled:opacity-50`}
+                    ? 'lg-btn lg-btn-danger lg-btn-sm disabled:opacity-50'
+                    : 'lg-btn lg-btn-quiet lg-btn-sm disabled:opacity-50'
+                }
               >
                 {isUpdatingRole
                   ? 'Updating...'
@@ -525,6 +532,65 @@ export const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Role Change Confirmation Modal */}
+      {pendingRoleChange && user && (
+        <div
+          className="lg-scrim z-60 animate-in fade-in duration-150"
+          onClick={() => !isUpdatingRole && setPendingRoleChange(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-role-title"
+        >
+          <div
+            className="lg-sheet max-w-md p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h3 id="confirm-role-title" className="t-card">
+                {pendingRoleChange === 'admin' ? 'Grant Administrator Access' : 'Demote to Standard User'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPendingRoleChange(null)}
+                disabled={isUpdatingRole}
+                className="lg-iconbtn"
+                aria-label="Cancel role change"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="t-body">
+              {pendingRoleChange === 'admin'
+                ? `Grant full Administrator privileges to @${user.username}?`
+                : `Demote @${user.username} back to a standard User role?`}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingRoleChange(null)}
+                disabled={isUpdatingRole}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmRoleChange}
+                disabled={isUpdatingRole}
+                className={
+                  pendingRoleChange === 'admin'
+                    ? 'lg-btn lg-btn-solid lg-btn-sm'
+                    : 'lg-btn lg-btn-danger lg-btn-sm'
+                }
+              >
+                {isUpdatingRole ? 'Updating...' : 'Confirm Change'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

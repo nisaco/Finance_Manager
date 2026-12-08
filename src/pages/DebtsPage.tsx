@@ -7,11 +7,13 @@ import {
   Trash2,
   Calendar,
   CheckCircle,
+  X,
 } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
 import { Debt } from '../types';
 import { formatCurrency, formatDate } from '../design/tokens';
 import { api } from '../api/client';
+import { HoldToConfirmButton } from '../components/common/TactileControls';
 
 interface DebtsPageProps {
   onOpenNewDebt: () => void;
@@ -26,6 +28,8 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({
 }) => {
   const { activeProfile, debts, refreshData, notify } = useLedger();
   const [filterTab, setFilterTab] = useState<'all' | 'owed_to_me' | 'i_owe'>('all');
+  const [debtToDelete, setDebtToDelete] = useState<Debt | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const currency = activeProfile?.displayCurrency || 'GHS';
 
@@ -45,15 +49,18 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({
   const countOwedToMe = debts.filter((d) => d.direction === 'owed_to_me').length;
   const countIOwe = debts.filter((d) => d.direction === 'i_owe').length;
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Delete this debt record?')) {
-      try {
-        await api.deleteDebt(id);
-        notify('Debt entry deleted');
-        await refreshData();
-      } catch (err: any) {
-        notify(err.message || 'Delete failed', 'error');
-      }
+  const confirmDelete = async () => {
+    if (!debtToDelete) return;
+    setIsDeleting(true);
+    try {
+      await api.deleteDebt(debtToDelete.id);
+      notify('Debt entry deleted');
+      setDebtToDelete(null);
+      await refreshData();
+    } catch (err: any) {
+      notify(err.message || 'Delete failed', 'error');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -190,7 +197,7 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({
                       <Edit2 className="w-[17px] h-[17px]" strokeWidth={1.7} />
                     </button>
                     <button
-                      onClick={() => handleDelete(d.id)}
+                      onClick={() => setDebtToDelete(d)}
                       className="lg-iconbtn hover:text-neg"
                       title="Delete record"
                       aria-label={`Delete the record for ${d.person}`}
@@ -222,11 +229,11 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({
                 <dl className="mt-4 pt-3.5 border-t border-line space-y-2 text-[0.8125rem]">
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-ink-3">Original amount</dt>
-                    <dd className="num font-bold">{formatCurrency(d.amount, d.currency)}</dd>
+                    <dd className="num font-bold whitespace-nowrap">{formatCurrency(d.amount, d.currency)}</dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-ink-3">Settled so far</dt>
-                    <dd className="num font-bold">
+                    <dd className="num font-bold whitespace-nowrap">
                       {formatCurrency(paid, d.currency)}
                       <span className="t-meta font-medium"> · {pct}%</span>
                     </dd>
@@ -254,6 +261,58 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {debtToDelete && (
+        <div
+          className="lg-scrim z-50 animate-in fade-in duration-150"
+          onClick={() => !isDeleting && setDebtToDelete(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-debt-title"
+        >
+          <div
+            className="lg-sheet max-w-md p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h2 id="delete-debt-title" className="t-card text-neg">
+                Delete Debt Record
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDebtToDelete(null)}
+                disabled={isDeleting}
+                className="lg-iconbtn"
+                aria-label="Cancel delete"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="t-body">
+              Remove the debt record for <strong className="text-ink">{debtToDelete.person}</strong> (
+              <span className="num whitespace-nowrap">{formatCurrency(debtToDelete.amount, debtToDelete.currency)}</span>)?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDebtToDelete(null)}
+                disabled={isDeleting}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <HoldToConfirmButton
+                onConfirm={confirmDelete}
+                isLoading={isDeleting}
+                label="Hold to Delete Record"
+                holdingLabel="Keep holding..."
+                loadingLabel="Deleting..."
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

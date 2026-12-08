@@ -160,37 +160,37 @@ export const VoiceTranscriptSidebar: React.FC<VoiceTranscriptSidebarProps> = ({
               <div className="flex items-center space-x-2">
                 <h2 className="text-sm sm:text-base font-bold text-white">Live Transcript</h2>
                 {status === 'speaking' ? (
-                  <span className="flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>Speaking</span>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                    Speaking
                   </span>
                 ) : status === 'listening' ? (
-                  <span className="flex items-center space-x-1 px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                    <span>Listening</span>
+                  <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
+                    Listening
                   </span>
                 ) : null}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             {transcripts.length > 0 && (
               <button
                 onClick={onClearTranscripts}
-                className="p-2 rounded-lg bg-white/5 hover:bg-rose-950/40 text-white/60 hover:text-rose-400 transition-colors cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center rounded-xl bg-white/5 hover:bg-rose-950/40 text-white/60 hover:text-rose-400 transition-colors cursor-pointer"
                 title="Clear conversation"
+                aria-label="Clear conversation"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-4 h-4" strokeWidth={1.7} />
               </button>
             )}
 
             <button
               onClick={onClose}
-              className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
               title="Close transcript"
+              aria-label="Close transcript"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" strokeWidth={1.7} />
             </button>
           </div>
         </div>
@@ -257,20 +257,16 @@ export const VoiceTranscriptSidebar: React.FC<VoiceTranscriptSidebarProps> = ({
 
                     {/* Chat Bubble, Metadata, and Action Buttons (Copy & Edit Gemini-Style) */}
                     <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} min-w-0 flex-1`}>
-                      {/* Name & Timestamp Header */}
-                      <div className="flex items-center space-x-1.5 mb-1 px-1">
+                      <div className="flex items-center gap-2 mb-1 px-1">
                         {isUser ? (
                           <>
-                            <span className="text-[10px] text-white/40">{t.timestamp}</span>
+                            <span className="text-xs num text-white/40">{t.timestamp}</span>
                             <span className="text-xs font-bold text-emerald-400">You</span>
                           </>
                         ) : (
                           <>
                             <span className="text-xs font-bold text-cyan-300">Fima AI</span>
-                            <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-bold">
-                              BOT
-                            </span>
-                            <span className="text-[10px] text-white/40">{t.timestamp}</span>
+                            <span className="text-xs num text-white/40">{t.timestamp}</span>
                           </>
                         )}
                       </div>
@@ -328,20 +324,19 @@ export const VoiceTranscriptSidebar: React.FC<VoiceTranscriptSidebarProps> = ({
                             isUser ? 'justify-end' : 'justify-start'
                           }`}
                         >
-                          {/* Copy Button (Prompt or Response) */}
                           <button
                             onClick={() => handleCopyMessage(t.id, t.text)}
-                            className="flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] text-white/50 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-white/55 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
                             title={isUser ? 'Copy prompt' : 'Copy response'}
                           >
                             {isCopied ? (
                               <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.7} />
                                 <span className="text-emerald-400 font-medium">Copied</span>
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3.5 h-3.5" />
+                                <Copy className="w-3.5 h-3.5" strokeWidth={1.7} />
                                 <span>Copy</span>
                               </>
                             )}
@@ -351,10 +346,10 @@ export const VoiceTranscriptSidebar: React.FC<VoiceTranscriptSidebarProps> = ({
                           {isUser && (
                             <button
                               onClick={() => startEditPrompt(t)}
-                              className="flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] text-white/50 hover:text-emerald-300 hover:bg-white/10 transition-all cursor-pointer"
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-white/55 hover:text-emerald-300 hover:bg-white/10 transition-all cursor-pointer"
                               title="Edit prompt"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil className="w-3.5 h-3.5" strokeWidth={1.7} />
                               <span>Edit</span>
                             </button>
                           )}

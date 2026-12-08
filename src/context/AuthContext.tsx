@@ -2,6 +2,16 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { User } from '../types';
 import { cacheOfflineUser, findOfflineUser, verifyOfflinePin } from '../services/offlinePinAuth';
 import { getLastBiometricUser, getBiometricProfile, verifyBiometrics } from '../services/biometrics';
+import {
+  LockTimeoutOption,
+  getLockTimeout,
+  setLockTimeout,
+  getLockTimeoutMs,
+  isPrivacyShieldEnabled,
+  setPrivacyShieldEnabled,
+  isAppLockActive,
+  setAppLockActive,
+} from '../services/sessionLock';
 
 interface RegisterData {
   username: string;
@@ -52,6 +62,14 @@ interface AuthContextType {
   setAuthModalMode: (mode: 'login' | 'register') => void;
   sessionExpiredMessage: string | null;
   clearSessionExpiredMessage: () => void;
+  isAppLocked: boolean;
+  lockApp: () => void;
+  unlockApp: () => void;
+  lockTimeoutOption: LockTimeoutOption;
+  setLockTimeoutPreference: (option: LockTimeoutOption) => void;
+  isPrivacyShieldSettingEnabled: boolean;
+  setPrivacyShieldSetting: (enabled: boolean) => void;
+  isPrivacyShieldActive: boolean;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -67,6 +85,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(() => {
     return localStorage.getItem('ledger_session_expired') || null;
   });
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(() => isAppLockActive());
+  const [lockTimeoutOption, setLockTimeoutOption] = useState<LockTimeoutOption>(() => getLockTimeout());
+  const [isPrivacyShieldSettingEnabled, setIsPrivacyShieldSettingEnabled] = useState<boolean>(() =>
+    isPrivacyShieldEnabled()
+  );
+  const [isPrivacyShieldActive, setIsPrivacyShieldActive] = useState<boolean>(false);
+
+  const lockApp = useCallback(() => {
+    setAppLockActive(true);
+    setIsAppLocked(true);
+  }, []);
+
+  const unlockApp = useCallback(() => {
+    setAppLockActive(false);
+    setIsAppLocked(false);
+  }, []);
+
+  const setLockTimeoutPreference = useCallback((option: LockTimeoutOption) => {
+    setLockTimeout(option);
+    setLockTimeoutOption(option);
+  }, []);
+
+  const setPrivacyShieldSetting = useCallback((enabled: boolean) => {
+    setPrivacyShieldEnabled(enabled);
+    setIsPrivacyShieldSettingEnabled(enabled);
+    if (!enabled) setIsPrivacyShieldActive(false);
+  }, []);
 
   const clearSessionExpiredMessage = useCallback(() => {
     localStorage.removeItem('ledger_session_expired');
@@ -210,6 +255,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [isAuthenticated]);
 
+  // Privacy Shield & Configurable App Auto-Lock
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setIsPrivacyShieldActive(false);
+      return;
+    }
+
+    let hiddenAt: number | null = null;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        if (isPrivacyShieldSettingEnabled) {
+          setIsPrivacyShieldActive(true);
+        }
+        if (lockTimeoutOption === 'immediate') {
+          lockApp();
+        }
+      } else {
+        setIsPrivacyShieldActive(false);
+        if (hiddenAt !== null) {
+          const elapsed = Date.now() - hiddenAt;
+          const threshold = getLockTimeoutMs(lockTimeoutOption);
+          if (elapsed >= threshold) {
+            lockApp();
+          }
+          hiddenAt = null;
+        }
+      }
+    };
+
+    const handleBlur = () => {
+      if (isPrivacyShieldSettingEnabled) {
+        setIsPrivacyShieldActive(true);
+      }
+    };
+
+    const handleFocus = () => {
+      setIsPrivacyShieldActive(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [isAuthenticated, isPrivacyShieldSettingEnabled, lockTimeoutOption, lockApp]);
+
   const loginOffline = async (identifier: string, pin: string) => {
     try {
       const cachedUser = findOfflineUser(identifier);
@@ -314,10 +409,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('ledger_last_activity', Date.now().toString());
       clearSessionExpiredMessage();
 
-      if (data.user?.role === 'admin' || data.user?.email?.toLowerCase() === 'jnkpappoe@gmail.com') {
-        localStorage.setItem('ledger_open_admin_modal', 'true');
-      }
-
       try {
         cacheOfflineUser(data.user);
       } catch {}
@@ -349,7 +440,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem('ledger_token', data.token);
       }
       localStorage.setItem('ledger_last_activity', Date.now().toString());
-      localStorage.setItem('ledger_open_admin_modal', 'true');
       clearSessionExpiredMessage();
 
       setUser(data.user);
@@ -421,10 +511,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       localStorage.setItem('ledger_last_activity', Date.now().toString());
       clearSessionExpiredMessage();
-
-      if (data.user?.role === 'admin' || data.user?.email?.toLowerCase() === 'jnkpappoe@gmail.com') {
-        localStorage.setItem('ledger_open_admin_modal', 'true');
-      }
 
       if (data.user) {
         cacheOfflineUser(data.user);
@@ -530,6 +616,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('ledger_session_expired', reason);
       setSessionExpiredMessage(reason);
     }
+    setAppLockActive(false);
+    setIsAppLocked(false);
+    setIsPrivacyShieldActive(false);
     setUser(null);
     setIsAuthenticated(false);
   };
@@ -594,6 +683,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthModalMode,
         sessionExpiredMessage,
         clearSessionExpiredMessage,
+        isAppLocked,
+        lockApp,
+        unlockApp,
+        lockTimeoutOption,
+        setLockTimeoutPreference,
+        isPrivacyShieldSettingEnabled,
+        setPrivacyShieldSetting,
+        isPrivacyShieldActive,
       }}
     >
       {children}

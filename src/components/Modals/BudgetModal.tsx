@@ -78,14 +78,21 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/60 backdrop-blur-sm transition-opacity">
-      <div className="lg-card w-full max-w-md rounded-t-[24px] sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in-50 slide-in-from-bottom-6 sm:zoom-in-95 duration-200 p-0 border-line">
-        {/* iOS Drag Handle on mobile */}
-        <div className="w-10 h-1 rounded-full bg-ink-4/40 mx-auto mt-2.5 -mb-1 sm:hidden" aria-hidden="true" />
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialData ? 'Adjust Category Budget' : 'Set Monthly Budget'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lg-sheet max-w-md overflow-hidden flex flex-col max-h-[92vh] p-0">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
 
         <div className="flex items-center justify-between px-5 py-4 border-b border-line shrink-0">
           <div className="flex items-center space-x-2">
-            <Scale className="w-5 h-5 text-ink" />
+            <Scale className="w-5 h-5 text-ink" strokeWidth={1.8} />
             <h2 className="font-display text-base font-bold text-ink">
               {initialData ? 'Adjust Category Budget' : 'Set Monthly Budget'}
             </h2>
@@ -93,7 +100,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-sunken active:scale-90 transition-all"
+            className="lg-iconbtn"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -102,7 +109,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+            <label className="lg-label block mb-1.5">
               Category
             </label>
             <select
@@ -121,7 +128,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
 
           {category === 'custom' && (
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+              <label className="lg-label block mb-1.5">
                 Custom Category Name
               </label>
               <input
@@ -136,7 +143,7 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
           )}
 
           <div>
-            <label className="block text-[10px] uppercase tracking-wider text-ink-muted font-mono-num mb-1 font-bold">
+            <label className="lg-label block mb-1.5">
               Monthly Spending Limit ({currency})
             </label>
             <input
@@ -155,14 +162,14 @@ export const BudgetModal: React.FC<BudgetModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="lg-btn-quiet text-xs"
+              className="lg-btn lg-btn-quiet text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="lg-btn-solid text-xs"
+              className="lg-btn lg-btn-solid text-xs"
             >
               {isSubmitting ? 'Saving...' : 'Set Limit'}
             </button>

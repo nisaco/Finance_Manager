@@ -37,6 +37,9 @@ interface NavbarProps {
   currentTab?: string;
   setCurrentTab?: (tab: string) => void;
   onOpenNewTx: () => void;
+  onOpenNewGoal?: () => void;
+  onOpenNewBudget?: () => void;
+  onOpenNewDebt?: () => void;
   onOpenAuditLogs?: () => void;
   onOpenLiveVoice?: () => void;
   onOpenSmartParser?: () => void;
@@ -50,6 +53,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   setCurrentTab,
   onOpenNewTx,
+  onOpenNewGoal,
+  onOpenNewBudget,
+  onOpenNewDebt,
   onOpenAuditLogs,
   onOpenLiveVoice,
   onOpenSmartParser,
@@ -73,9 +79,59 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { user, logout } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const { isInstalled } = usePwaInstall();
+
+  const plusActions = [
+    {
+      label: 'Record transaction',
+      hint: 'Income or expense entry',
+      icon: Receipt,
+      action: onOpenNewTx,
+    },
+    ...(onOpenSmartParser
+      ? [
+          {
+            label: 'Scan receipt or MoMo SMS',
+            hint: 'Auto-extract entry details',
+            icon: ReceiptText,
+            action: onOpenSmartParser,
+          },
+        ]
+      : []),
+    ...(onOpenNewGoal
+      ? [
+          {
+            label: 'New savings vault',
+            hint: 'Ring-fence a target goal',
+            icon: PiggyBank,
+            action: onOpenNewGoal,
+          },
+        ]
+      : []),
+    ...(onOpenNewBudget
+      ? [
+          {
+            label: 'Set category budget',
+            hint: 'Monthly spending ceiling',
+            icon: Scale,
+            action: onOpenNewBudget,
+          },
+        ]
+      : []),
+    ...(onOpenNewDebt
+      ? [
+          {
+            label: 'Record a debt',
+            hint: 'Track money owed or lent',
+            icon: Layers,
+            action: onOpenNewDebt,
+          },
+        ]
+      : []),
+  ];
 
   const isAdmin =
     user?.role === 'admin' ||
@@ -96,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-surface/85 backdrop-blur-md border-b border-line transition-colors pt-[max(env(safe-area-inset-top,0px),0px)]">
+      <header className="sticky top-0 z-40 lg-glass-bar border-b border-line transition-colors pt-[max(env(safe-area-inset-top,0px),0px)]">
         <div className="lg-page pt-1 sm:pt-1.5">
           {/* ---- Identity, profile, tools ---------------------------------- */}
           <div className="flex items-center justify-between h-16 sm:h-[4.25rem]">
@@ -109,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-expanded={mobileDrawerOpen}
                 id="navbar-menu-button"
               >
-                <Menu className="w-5 h-5" strokeWidth={1.7} />
+                <Menu className="w-5 h-5" strokeWidth={1.75} />
               </button>
 
               <button
@@ -129,7 +185,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="relative min-w-0">
                   <button
                     id="navbar-profile-selector-btn"
-                    onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      setProfileDropdownOpen(!profileDropdownOpen);
+                    }}
                     className="flex items-center gap-2 h-8.5 px-2.5 rounded-lg border border-line bg-sunken hover:border-line-strong active:scale-95 transition-all max-w-[150px] sm:max-w-[220px] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     aria-label="Switch profile"
                     aria-expanded={profileDropdownOpen}
@@ -142,17 +201,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <span className="text-xs font-semibold truncate text-ink">{activeProfile.name}</span>
                     {activeProfile.isLocked && (
                       <span title="PIN protected profile" className="shrink-0">
-                        <Lock className="w-3 h-3 text-warn" strokeWidth={1.8} />
+                        <Lock className="w-3 h-3 text-warn" strokeWidth={1.75} />
                       </span>
                     )}
-                    <span className="text-[10px] font-mono-num font-bold text-ink-muted bg-canvas/70 px-1 py-0.5 rounded border border-line/60 shrink-0 hidden sm:inline">
+                    <span className="lg-tag hidden sm:inline-flex num">
                       {activeProfile.displayCurrency}
                     </span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 text-ink-4 shrink-0 transition-transform duration-200 ${
                         profileDropdownOpen ? 'rotate-180' : ''
                       }`}
-                      strokeWidth={1.8}
+                      strokeWidth={1.75}
                     />
                   </button>
 
@@ -162,10 +221,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="fixed inset-0 z-40"
                         onClick={() => setProfileDropdownOpen(false)}
                       />
-                      <div className="lg-pop fixed left-3 right-3 sm:absolute sm:left-0 sm:right-auto top-[3.75rem] sm:top-full sm:mt-1.5 sm:w-64 sm:max-w-none z-50 overflow-hidden shadow-xl rounded-xl border border-line bg-surface p-0 animate-in fade-in-50 zoom-in-95 duration-150">
-                        <div className="flex items-center justify-between px-3 py-2 border-b border-line bg-sunken/40">
-                          <span className="text-[10px] uppercase font-mono-num font-bold tracking-wider text-ink-muted">Switch Workspace</span>
-                          <span className="text-[10px] font-mono-num font-bold text-ink-muted">{profiles.length} active</span>
+                      <div className="lg-pop lg-glass fixed left-3 right-3 sm:absolute sm:left-0 sm:right-auto top-[3.75rem] sm:top-full sm:mt-1.5 sm:w-64 sm:max-w-none z-50 overflow-hidden rounded-2xl p-0">
+                        <div className="flex items-center justify-between px-3 py-2 border-b border-line/80">
+                          <span className="t-eyebrow text-ink-3">Switch Workspace</span>
+                          <span className="text-xs num font-semibold text-ink-3">{profiles.length}</span>
                         </div>
 
                         <div className="max-h-52 overflow-y-auto p-1 space-y-0.5 overscroll-contain">
@@ -204,11 +263,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                                       )}
                                     </span>
                                   )}
-                                  <span className="text-[10px] font-mono-num font-bold text-ink-muted">
+                                  <span className="lg-tag num">
                                     {p.displayCurrency}
                                   </span>
                                   {isCurrent && (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
+                                    <Check className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={2} aria-hidden="true" />
                                   )}
                                 </div>
                               </button>
@@ -268,9 +327,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="lg-iconbtn"
               >
                 {resolvedTheme === 'dark' ? (
-                  <Sun className="w-[18px] h-[18px]" strokeWidth={1.7} />
+                  <Sun className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 ) : (
-                  <Moon className="w-[18px] h-[18px]" strokeWidth={1.7} />
+                  <Moon className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 )}
               </button>
 
@@ -281,7 +340,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="System audit log"
                   className="lg-iconbtn"
                 >
-                  <History className="w-[18px] h-[18px]" strokeWidth={1.7} />
+                  <History className="w-[18px] h-[18px]" strokeWidth={1.75} />
                 </button>
               )}
 
@@ -292,7 +351,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="Talk with Voice Fima"
                   className="lg-btn lg-btn-quiet lg-btn-sm"
                 >
-                  <Mic className="w-4 h-4" strokeWidth={1.7} aria-hidden="true" />
+                  <Mic className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                   Voice Fima
                 </button>
               )}
@@ -304,35 +363,95 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="Install Fimara App"
                   className="lg-btn lg-btn-quiet lg-btn-sm"
                 >
-                  <Download className="w-4 h-4 text-amber-500" strokeWidth={1.8} aria-hidden="true" />
+                  <Download className="w-4 h-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
                   <span className="hidden lg:inline">Install</span>
                 </button>
               )}
 
-              {onOpenSmartParser && (
+              {/* Primary CTA + Quick-Create Plus Menu */}
+              <div className="relative flex items-center">
                 <button
-                  onClick={onOpenSmartParser}
-                  title="Scan Receipt or Paste MoMo SMS"
-                  aria-label="Scan Receipt or MoMo SMS"
-                  className="lg-btn lg-btn-quiet lg-btn-sm"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    onOpenNewTx();
+                  }}
+                  aria-label="Record an entry"
+                  className={`lg-btn lg-btn-solid lg-btn-sm ${
+                    plusActions.length > 1 ? 'rounded-r-none pr-3' : ''
+                  }`}
                 >
-                  <ReceiptText className="w-4 h-4 text-ink-2" strokeWidth={1.8} aria-hidden="true" />
-                  <span className="hidden lg:inline">Scan / SMS</span>
+                  <Plus className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+                  Record entry
                 </button>
-              )}
+                {plusActions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileDropdownOpen(false);
+                      setPlusMenuOpen((v) => !v);
+                    }}
+                    aria-label="Quick create menu"
+                    aria-expanded={plusMenuOpen}
+                    title="Quick create menu"
+                    className="lg-btn lg-btn-solid lg-btn-sm rounded-l-none px-2 border-l border-on-solid/20"
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        plusMenuOpen ? 'rotate-180' : ''
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
 
-              <button
-                onClick={onOpenNewTx}
-                aria-label="Record an entry"
-                className="lg-btn lg-btn-solid lg-btn-sm"
-              >
-                <Plus className="w-4 h-4" strokeWidth={2.2} aria-hidden="true" />
-                Record entry
-              </button>
+                {plusMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setPlusMenuOpen(false)}
+                    />
+                    <div
+                      className="lg-pop lg-glass absolute right-0 top-full mt-1.5 w-64 z-50 rounded-2xl p-1.5 space-y-0.5"
+                      style={{ ['--lg-pop-origin' as string]: 'right' }}
+                    >
+                      <div className="px-2.5 py-1.5">
+                        <span className="t-eyebrow text-ink-3">Quick Create</span>
+                      </div>
+                      {plusActions.map((item) => {
+                        const ItemIcon = item.icon;
+                        return (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => {
+                              setPlusMenuOpen(false);
+                              item.action();
+                            }}
+                            className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left hover:bg-sunken/80 transition-colors"
+                          >
+                            <span className="w-8 h-8 rounded-lg bg-sunken border border-line flex items-center justify-center text-accent shrink-0">
+                              <ItemIcon className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-xs font-semibold text-ink truncate">
+                                {item.label}
+                              </span>
+                              <span className="block text-xs text-ink-3 truncate">
+                                {item.hint}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* The primary action stays on screen at every width */}
-            <div className="flex items-center gap-1.5 md:hidden">
+            <div className="flex items-center gap-1.5 md:hidden relative">
               {onOpenSmartParser && (
                 <button
                   onClick={onOpenSmartParser}
@@ -340,17 +459,74 @@ export const Navbar: React.FC<NavbarProps> = ({
                   title="Scan Receipt or MoMo SMS"
                   className="lg-btn lg-btn-quiet shrink-0 w-10 px-0 flex items-center justify-center"
                 >
-                  <ReceiptText className="w-4 h-4 text-ink-2" strokeWidth={1.8} aria-hidden="true" />
+                  <ReceiptText className="w-4 h-4 text-ink-2" strokeWidth={1.75} aria-hidden="true" />
                 </button>
               )}
 
               <button
-                onClick={onOpenNewTx}
-                aria-label="Record an entry"
+                onClick={() => {
+                  if (plusActions.length > 1) {
+                    setProfileDropdownOpen(false);
+                    setPlusMenuOpen((v) => !v);
+                  } else {
+                    onOpenNewTx();
+                  }
+                }}
+                aria-label="Quick create menu"
+                aria-expanded={plusMenuOpen}
                 className="lg-btn lg-btn-solid shrink-0 w-10 px-0 flex items-center justify-center"
               >
-                <Plus className="w-5 h-5" strokeWidth={2.2} aria-hidden="true" />
+                <Plus
+                  className={`w-5 h-5 transition-transform duration-150 ${
+                    plusMenuOpen ? 'rotate-45' : ''
+                  }`}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
               </button>
+
+              {plusMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setPlusMenuOpen(false)}
+                  />
+                  <div
+                    className="lg-pop lg-glass fixed right-3 top-[3.75rem] w-64 z-50 rounded-2xl p-1.5 space-y-0.5"
+                    style={{ ['--lg-pop-origin' as string]: 'right' }}
+                  >
+                    <div className="px-2.5 py-1.5">
+                      <span className="t-eyebrow text-ink-3">Quick Create</span>
+                    </div>
+                    {plusActions.map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            item.action();
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left hover:bg-sunken/80 transition-colors"
+                        >
+                          <span className="w-8 h-8 rounded-lg bg-sunken border border-line flex items-center justify-center text-accent shrink-0">
+                            <ItemIcon className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold text-ink truncate">
+                              {item.label}
+                            </span>
+                            <span className="block text-xs text-ink-3 truncate">
+                              {item.hint}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -374,7 +550,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : 'text-ink-3 hover:text-ink hover:bg-sunken'
                   }`}
                 >
-                  <Icon className="w-4 h-4" strokeWidth={isActive ? 2 : 1.7} aria-hidden="true" />
+                  <Icon className="w-4 h-4" strokeWidth={isActive ? 2 : 1.75} aria-hidden="true" />
                   {item.label}
                 </button>
               );

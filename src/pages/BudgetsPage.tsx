@@ -1,10 +1,11 @@
-import React from 'react';
-import { Plus, Edit2, Trash2, ShieldAlert, AlertCircle, CheckCircle, Flame, Calendar } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Edit2, Trash2, ShieldAlert, AlertCircle, CheckCircle, Flame, X } from 'lucide-react';
 import { useLedger } from '../context/LedgerContext';
 import { Budget } from '../types';
 import { formatCurrency } from '../design/tokens';
 import { api } from '../api/client';
 import { calculateBudgetVelocity, calculateOverallVelocity } from '../services/budgetVelocity';
+import { HoldToConfirmButton } from '../components/common/TactileControls';
 
 interface BudgetsPageProps {
   onOpenNewBudget: () => void;
@@ -13,15 +14,11 @@ interface BudgetsPageProps {
 
 /**
  * Budgets.
- *
- * Every figure, flag and handler is the one that was here before — b.spent,
- * b.limit, b.percentage, b.rawSpent, b.status, b.isExceeded, api.deleteBudget.
- * What changed is that the page no longer draws a bar for a number it can
- * simply print. A bar asks you to estimate a remainder; the remainder is the
- * thing you act on, so the remainder is the headline.
  */
 export const BudgetsPage: React.FC<BudgetsPageProps> = ({ onOpenNewBudget, onEditBudget }) => {
   const { activeProfile, budgets, refreshData, notify } = useLedger();
+  const [deleteBudgetId, setDeleteBudgetId] = useState<string | null>(null);
+  const [isDeletingBudget, setIsDeletingBudget] = useState(false);
   const currency = activeProfile?.displayCurrency || 'GHS';
 
   const totalBudgetLimit = budgets.reduce((sum, b) => sum + b.limit, 0);
@@ -29,15 +26,22 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ onOpenNewBudget, onEdi
   const overallPercentage =
     totalBudgetLimit > 0 ? Math.round((totalBudgetSpent / totalBudgetLimit) * 100) : 0;
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Delete this budget limit?')) {
-      try {
-        await api.deleteBudget(id);
-        notify('Budget removed');
-        await refreshData();
-      } catch (err: any) {
-        notify(err.message || 'Failed to remove budget', 'error');
-      }
+  const handleDelete = (id: string) => {
+    setDeleteBudgetId(id);
+  };
+
+  const confirmDeleteBudget = async () => {
+    if (!deleteBudgetId) return;
+    setIsDeletingBudget(true);
+    try {
+      await api.deleteBudget(deleteBudgetId);
+      notify('Budget removed');
+      setDeleteBudgetId(null);
+      await refreshData();
+    } catch (err: any) {
+      notify(err.message || 'Failed to remove budget', 'error');
+    } finally {
+      setIsDeletingBudget(false);
     }
   };
 
@@ -69,8 +73,8 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ onOpenNewBudget, onEdi
         <div className="flex items-center justify-between">
           <p className="t-eyebrow">This month across all budgets</p>
           {overallVelocity.isBurningFast && overallPercentage < 100 && (
-            <span className="lg-tag text-[10px] font-semibold text-warn flex items-center gap-1">
-              <Flame className="w-3 h-3 text-warn" strokeWidth={2} />
+            <span className="lg-tag lg-tag-warn">
+              <Flame className="w-3 h-3 mr-1" strokeWidth={1.7} />
               Pacing {overallVelocity.burnVelocityRatio}x calendar
             </span>
           )}
@@ -223,15 +227,8 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ onOpenNewBudget, onEdi
                   )}
 
                   {vel.isBurningFast && !isOver && (
-                    <span
-                      className="lg-tag text-[10px]"
-                      style={{
-                        background: 'var(--lg-warn-soft)',
-                        borderColor: 'transparent',
-                        color: 'var(--lg-warn)',
-                      }}
-                    >
-                      <Flame className="w-3 h-3 mr-1" strokeWidth={1.8} aria-hidden="true" />
+                    <span className="lg-tag lg-tag-warn">
+                      <Flame className="w-3 h-3 mr-1" strokeWidth={1.7} aria-hidden="true" />
                       Pacing fast ({vel.burnVelocityRatio}x)
                     </span>
                   )}
@@ -286,25 +283,75 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({ onOpenNewBudget, onEdi
 
                 {vel.projectedExhaustionDay && vel.projectedExhaustionDay <= vel.daysInMonth && !isOver && (
                   <p
-                    className="t-meta mt-3 rounded-lg px-3 py-2 text-[11px] flex items-center gap-1.5"
+                    className="t-meta mt-3 rounded-lg px-3 py-2 text-xs flex items-center gap-1.5"
                     style={{
                       background: 'var(--lg-warn-soft)',
                       color: 'var(--lg-warn)',
                     }}
                   >
-                    <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+                    <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
                     <span>Current burn pace projects limit exhaustion around day {vel.projectedExhaustionDay}.</span>
                   </p>
                 )}
 
                 {isFrozen && (
-                  <p className="t-meta mt-3.5 rounded-lg bg-neg-soft px-3 py-2.5" style={{ color: 'var(--lg-neg)' }}>
+                  <p className="t-meta mt-3.5 rounded-lg bg-neg-soft px-3 py-2.5 text-xs" style={{ color: 'var(--lg-neg)' }}>
                     Further spending in {b.category} is excluded from this budget's totals.
                   </p>
                 )}
               </article>
             );
           })}
+        </div>
+      )}
+
+      {deleteBudgetId && (
+        <div
+          className="lg-scrim z-50 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !isDeletingBudget && setDeleteBudgetId(null)}
+        >
+          <div
+            className="lg-sheet max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip" aria-hidden="true" />
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="t-card text-ink">Delete Budget Limit?</h3>
+                <p className="t-meta mt-1">
+                  This will remove the monthly spending cap for this category. Past transactions remain untouched.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteBudgetId(null)}
+                disabled={isDeletingBudget}
+                className="lg-iconbtn shrink-0"
+                aria-label="Cancel deletion"
+              >
+                <X className="w-4 h-4" strokeWidth={1.7} />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteBudgetId(null)}
+                disabled={isDeletingBudget}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <HoldToConfirmButton
+                onConfirm={confirmDeleteBudget}
+                isLoading={isDeletingBudget}
+                label="Hold to Delete Budget"
+                holdingLabel="Keep holding..."
+                loadingLabel="Removing..."
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

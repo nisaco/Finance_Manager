@@ -113,8 +113,17 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-surface rounded-2xl border border-line p-6 shadow-2xl space-y-4">
+    <div
+      className="lg-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label={step === 'request' ? 'Reset Account Password' : 'Enter Reset Code'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="lg-sheet max-w-md p-6 space-y-4">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
         {/* Header */}
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div className="flex items-center gap-2.5">
@@ -163,7 +172,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
           <div className="p-3.5 bg-sunken border border-line rounded-xl text-xs flex items-start gap-2.5">
             <MailCheck className="w-4 h-4 text-pos shrink-0 mt-0.5" />
             <div>
-              <div className="font-semibold text-[11px] text-ink">
+              <div className="font-semibold text-xs text-ink">
                 Check Your Email Inbox
               </div>
               <div className="t-meta num mt-0.5">
@@ -254,12 +263,13 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   placeholder="At least 6 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-line bg-sunken text-ink focus:outline-none focus:border-accent"
+                  className="w-full pl-3 pr-11 py-2 text-xs rounded-xl border border-line bg-sunken text-ink focus:outline-none focus:border-accent"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink p-1 cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink p-2 rounded-lg cursor-pointer transition-colors"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -277,12 +287,13 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   placeholder="Re-enter new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-line bg-sunken text-ink focus:outline-none focus:border-accent"
+                  className="w-full pl-3 pr-11 py-2 text-xs rounded-xl border border-line bg-sunken text-ink focus:outline-none focus:border-accent"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink p-1 cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink p-2 rounded-lg cursor-pointer transition-colors"
+                  aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                 >
                   {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>

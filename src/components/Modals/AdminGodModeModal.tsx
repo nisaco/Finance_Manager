@@ -122,6 +122,10 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
   // User detail drilldown modal
   const [inspectingUserId, setInspectingUserId] = useState<string | null>(null);
 
+  // User delete confirmation state
+  const [userToDelete, setUserToDelete] = useState<{ id: string; username: string } | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       loadAdminData();
@@ -194,16 +198,22 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
     }
   };
 
-  const handleDeleteUser = async (userId: string, username: string) => {
-    if (!window.confirm(`Are you sure you want to permanently delete user "${username}"?`)) {
-      return;
-    }
+  const handleDeleteUser = (userId: string, username: string) => {
+    setUserToDelete({ id: userId, username });
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setIsDeletingUser(true);
     try {
-      await api.deleteUser(userId);
-      showNotification(`User ${username} deleted`, 'success');
-      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      await api.deleteUser(userToDelete.id);
+      showNotification(`User ${userToDelete.username} deleted`, 'success');
+      setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
+      setUserToDelete(null);
     } catch (err: any) {
       showNotification(err?.response?.data?.error || 'Failed to delete user', 'error');
+    } finally {
+      setIsDeletingUser(false);
     }
   };
 
@@ -229,35 +239,41 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-ink/75 backdrop-blur-xs animate-in fade-in duration-150"
+      className="lg-scrim z-50 animate-in fade-in duration-150"
+      onClick={onClose}
       role="dialog"
       aria-modal="true"
+      aria-labelledby="admin-god-mode-title"
     >
-      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-5xl bg-surface rounded-t-[24px] sm:rounded-2xl border border-line shadow-2xl overflow-hidden text-ink max-h-[94vh] sm:max-h-[92vh] flex flex-col pt-[max(env(safe-area-inset-top,0px),0.25rem)] sm:pt-0 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] sm:pb-0">
+      <div
+        className="lg-sheet max-w-5xl max-h-[94vh] sm:max-h-[92vh] shadow-2xl overflow-hidden text-ink flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+
         {/* Top Ribbon Banner */}
-        <div className="px-6 py-4 border-b border-line bg-sunken flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-solid text-on-solid flex items-center justify-center shadow-xs">
+        <div className="px-5 sm:px-6 py-4 border-b border-line bg-sunken flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-solid text-on-solid flex items-center justify-center shadow-xs shrink-0">
               <Crown className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="t-card">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 id="admin-god-mode-title" className="t-card">
                   Admin Portal — "God Mode"
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold num tracking-wide bg-amber-500/15 text-warn border border-warn/30">
+                <span className="lg-tag lg-tag-warn num">
                   SYSTEM OVERSEER
                 </span>
               </div>
-              <p className="t-meta num mt-0.5">
+              <p className="t-meta num truncate mt-0.5">
                 Administered by: <strong>{currentAdmin?.email || 'jnkpappoe@gmail.com'}</strong>
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="lg-iconbtn"
+            className="lg-iconbtn shrink-0"
             aria-label="Close admin modal"
           >
             <X className="w-5 h-5" />
@@ -266,13 +282,13 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
         {/* Global KPI stats summary */}
         {stats && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:p-6 bg-surface border-b border-line">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:p-6 bg-surface border-b border-line shrink-0">
             <div className="p-3.5 rounded-xl bg-sunken border border-line">
               <div className="flex items-center justify-between t-eyebrow mb-1">
                 <span>Total Users</span>
                 <Users className="w-3.5 h-3.5 text-accent" />
               </div>
-              <span className="text-xl font-bold num text-ink">{stats.totalUsers}</span>
+              <span className="text-xl font-bold num text-ink whitespace-nowrap">{stats.totalUsers}</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-sunken border border-line">
@@ -280,7 +296,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                 <span>Pending Payouts</span>
                 <Clock className="w-3.5 h-3.5 text-warn" />
               </div>
-              <span className="text-xl font-bold num text-warn">
+              <span className="text-xl font-bold num text-warn whitespace-nowrap">
                 {stats.pendingWithdrawalsCount}
               </span>
             </div>
@@ -290,7 +306,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                 <span>Vaults Total Capital</span>
                 <Building2 className="w-3.5 h-3.5 text-pos" />
               </div>
-              <span className="text-xl font-bold num text-pos">
+              <span className="text-xl font-bold num text-pos whitespace-nowrap">
                 {safeFmt(stats.totalSavingsVaultAmount ?? (stats as any).totalVaultsAmount ?? 0)}
               </span>
             </div>
@@ -300,7 +316,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                 <span>Admin Fees Retained</span>
                 <DollarSign className="w-3.5 h-3.5 text-accent" />
               </div>
-              <span className="text-xl font-bold num text-accent">
+              <span className="text-xl font-bold num text-accent whitespace-nowrap">
                 {safeFmt(stats.totalFeesCollected)}
               </span>
             </div>
@@ -308,35 +324,29 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
         )}
 
         {/* Tab Controls & Search */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-3 border-b border-line bg-sunken">
-          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 px-5 sm:px-6 py-3 border-b border-line bg-sunken shrink-0">
+          <div className="lg-seg w-full sm:w-auto" role="tablist" aria-label="Admin sections">
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'withdrawals'}
               onClick={() => setActiveTab('withdrawals')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === 'withdrawals'
-                  ? 'bg-solid text-on-solid shadow-xs'
-                  : 'text-ink-3 hover:text-ink hover:bg-surface'
-              }`}
             >
               Withdrawal Queue ({withdrawals.filter((w) => w.status === 'pending').length} pending)
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'users'}
               onClick={() => setActiveTab('users')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === 'users'
-                  ? 'bg-solid text-on-solid shadow-xs'
-                  : 'text-ink-3 hover:text-ink hover:bg-surface'
-              }`}
             >
               User Directory ({users.length})
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'stats'}
               onClick={() => setActiveTab('stats')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === 'stats'
-                  ? 'bg-solid text-on-solid shadow-xs'
-                  : 'text-ink-3 hover:text-ink hover:bg-surface'
-              }`}
             >
               System Telemetry
             </button>
@@ -391,16 +401,16 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-line pb-2.5">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-xs text-ink">
                             {req.userName} ({req.userEmail})
                           </span>
                           {req.isEarlyWithdrawal ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold num bg-amber-500/10 text-warn border border-warn/30">
+                            <span className="lg-tag lg-tag-warn num">
                               EARLY BREAK (12% FEE)
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold num bg-pos-soft text-pos border border-pos-soft">
+                            <span className="lg-tag lg-tag-pos num">
                               MATURED (2% FEE)
                             </span>
                           )}
@@ -413,12 +423,12 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
                       <div className="flex items-center gap-2">
                         <span
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider num ${
+                          className={`lg-tag num ${
                             req.status === 'pending'
-                              ? 'bg-amber-500/10 text-warn border border-warn/30'
+                              ? 'lg-tag-warn'
                               : req.status === 'approved'
-                              ? 'bg-pos-soft text-pos border border-pos-soft'
-                              : 'bg-neg-soft text-neg border border-neg-soft'
+                              ? 'lg-tag-pos'
+                              : 'lg-tag-neg'
                           }`}
                         >
                           {req.status}
@@ -429,21 +439,21 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                     {/* Financial Figures and Bank Details */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                       <div className="p-3 rounded-lg bg-sunken border border-line space-y-1.5">
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-ink-3">Vault Balance:</span>
-                          <span className="num font-semibold text-ink">
+                          <span className="num font-semibold text-ink whitespace-nowrap">
                             {req.currency} {safeFmt(req.vaultAmount)}
                           </span>
                         </div>
-                        <div className="flex justify-between text-neg">
+                        <div className="flex justify-between gap-2 text-neg">
                           <span>Platform Fee ({req.totalFeePercent}%):</span>
-                          <span className="num font-semibold">
+                          <span className="num font-semibold whitespace-nowrap">
                             -{req.currency} {safeFmt(req.feeAmount)}
                           </span>
                         </div>
-                        <div className="flex justify-between pt-1 border-t border-line font-bold text-pos">
+                        <div className="flex justify-between gap-2 pt-1 border-t border-line font-bold text-pos">
                           <span>DISBURSE TO USER:</span>
-                          <span className="num text-sm">
+                          <span className="num text-sm whitespace-nowrap">
                             {req.currency} {safeFmt(req.netPayoutAmount)}
                           </span>
                         </div>
@@ -463,7 +473,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                           <strong className="text-ink">Account Name:</strong> {req.payoutDetails.accountName}
                         </div>
                         {req.paystackTransferReference && (
-                          <div className="text-[11px] num text-pos pt-1">
+                          <div className="text-xs num text-pos pt-1">
                             Ref: {req.paystackTransferReference}
                           </div>
                         )}
@@ -500,7 +510,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
               </div>
               <div className="bg-surface border border-line rounded-xl overflow-x-auto overscroll-x-contain touch-pan-x shadow-xs">
                 <table className="min-w-[740px] w-full text-left text-xs">
-                  <thead className="bg-sunken border-b border-line text-ink-3 uppercase font-bold num text-[10px]">
+                  <thead className="bg-sunken border-b border-line text-ink-3 uppercase font-bold num text-xs">
                     <tr>
                       <th className="p-3">User</th>
                       <th className="p-3">Role</th>
@@ -535,7 +545,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                             onChange={(e) => handleRoleChange(u.id, e.target.value as any)}
                             className={`px-2 py-1 rounded text-xs font-bold num focus:outline-none cursor-pointer ${
                               u.role === 'admin'
-                                ? 'bg-amber-500/10 text-warn border border-warn/30'
+                                ? 'bg-warn-soft text-warn border border-line'
                                 : 'bg-sunken text-ink border border-line'
                             }`}
                           >
@@ -545,7 +555,7 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                         </td>
                         <td className="p-3 num text-center font-semibold text-ink">{u.profilesCount}</td>
                         <td className="p-3 num text-center font-semibold text-ink">{u.transactionsCount}</td>
-                        <td className="p-3 num font-bold text-ink">
+                        <td className="p-3 num font-bold text-ink whitespace-nowrap">
                           GHS {safeFmt(u.netBalance ?? u.totalBalance ?? 0)}
                         </td>
                         <td className="p-3 text-right">
@@ -586,23 +596,23 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                     System Liquidity & Financial Volume
                   </h3>
                   <div className="space-y-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Total Cumulative Ledger Balance:</span>
-                      <span className="num font-bold text-ink">
+                      <span className="num font-bold text-ink whitespace-nowrap">
                         GHS {safeFmt(stats.totalLedgerBalance ?? (stats as any).totalVaultsAmount ?? 0)}
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Total Logged Transactions:</span>
-                      <span className="num font-bold text-ink">{stats.totalTransactionsCount ?? (stats as any).totalTransactions ?? 0}</span>
+                      <span className="num font-bold text-ink whitespace-nowrap">{stats.totalTransactionsCount ?? (stats as any).totalTransactions ?? 0}</span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Active Budgets Enforced:</span>
-                      <span className="num font-bold text-ink">{stats.totalBudgetsCount ?? 0}</span>
+                      <span className="num font-bold text-ink whitespace-nowrap">{stats.totalBudgetsCount ?? 0}</span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Savings Vaults Created:</span>
-                      <span className="num font-bold text-ink">{stats.totalSavingsGoalsCount ?? 0}</span>
+                      <span className="num font-bold text-ink whitespace-nowrap">{stats.totalSavingsGoalsCount ?? 0}</span>
                     </div>
                   </div>
                 </div>
@@ -612,19 +622,19 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
                     Treasury & Administrative Revenue
                   </h3>
                   <div className="space-y-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Standard 2% Vault Fees Collected:</span>
-                      <span className="num font-bold text-pos">
+                      <span className="num font-bold text-pos whitespace-nowrap">
                         GHS {safeFmt(stats.totalFeesCollected)}
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Database Engine:</span>
                       <span className="num text-pos font-bold">
                         MongoDB Atlas Cloud
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-line">
+                    <div className="flex justify-between gap-2 py-1 border-b border-line">
                       <span className="text-ink-2">Payment Gateway:</span>
                       <span className="num text-accent font-bold">Paystack Verified</span>
                     </div>
@@ -633,14 +643,11 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
                 {/* Paystack Webhook Configuration Card */}
                 <div className="p-4 rounded-xl bg-sunken border border-line space-y-3 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-pos animate-pulse" />
-                      <h3 className="t-eyebrow text-ink">
-                        Paystack Webhook Endpoint (Starter Business Mode)
-                      </h3>
-                    </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-pos-soft text-pos num font-bold">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="t-eyebrow text-ink">
+                      Paystack Webhook Endpoint (Starter Business Mode)
+                    </h3>
+                    <span className="lg-tag lg-tag-pos num">
                       Active
                     </span>
                   </div>
@@ -690,16 +697,27 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
       {approvingId && (() => {
         const approvingReq = withdrawals.find((w) => w.id === approvingId);
         return (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70 animate-in fade-in">
-            <div className="w-full max-w-md bg-surface rounded-2xl border border-line p-5 space-y-4 shadow-2xl">
+          <div
+            className="lg-scrim z-60 animate-in fade-in"
+            onClick={() => !isProcessing && setApprovingId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="approve-withdrawal-title"
+          >
+            <div
+              className="lg-sheet max-w-md p-5 space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="lg-sheet-grip mb-1" aria-hidden="true" />
               <div className="flex items-center justify-between border-b border-line pb-3">
-                <h3 className="t-card flex items-center gap-2">
+                <h3 id="approve-withdrawal-title" className="t-card flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-pos" />
                   <span>Approve Withdrawal</span>
                 </h3>
                 <button
                   onClick={() => setApprovingId(null)}
                   className="lg-iconbtn"
+                  aria-label="Close approval modal"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -711,27 +729,27 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
               {approvingReq && (
                 <div className="p-3.5 rounded-xl bg-sunken border border-line space-y-2 text-xs">
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-2">
                     <span className="text-ink-3">Account Holder:</span>
                     <span className="font-bold text-ink">
                       {approvingReq.accountName || approvingReq.userName}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-2">
                     <span className="text-ink-3">Payout Destination:</span>
                     <span className="font-semibold num text-ink">
                       {approvingReq.bankName} • {approvingReq.accountNumber}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-2">
                     <span className="text-ink-3">Vault Name:</span>
                     <span className="text-ink font-medium">
                       {approvingReq.goalName}
                     </span>
                   </div>
-                  <div className="pt-2 border-t border-line flex justify-between items-baseline">
+                  <div className="pt-2 border-t border-line flex justify-between items-baseline gap-2">
                     <span className="font-bold text-ink">Net Payout to Send:</span>
-                    <span className="num text-sm font-bold text-pos">
+                    <span className="num text-sm font-bold text-pos whitespace-nowrap">
                       {formatCurrency(approvingReq.netPayoutAmount, approvingReq.currency)}
                     </span>
                   </div>
@@ -767,38 +785,112 @@ export const AdminGodModeModal: React.FC<AdminGodModeModalProps> = ({ isOpen, on
 
       {/* Rejection Sub-Modal */}
       {rejectingId && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/70 animate-in fade-in">
-          <div className="w-full max-w-md bg-surface rounded-2xl border border-line p-5 space-y-4 shadow-2xl">
-            <h3 className="t-card text-neg">Reject Withdrawal Request</h3>
+        <div
+          className="lg-scrim z-60 animate-in fade-in"
+          onClick={() => !isProcessing && setRejectingId(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-withdrawal-title"
+        >
+          <div
+            className="lg-sheet max-w-md p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h3 id="reject-withdrawal-title" className="t-card text-neg">Reject Withdrawal Request</h3>
+              <button
+                type="button"
+                onClick={() => setRejectingId(null)}
+                className="lg-iconbtn"
+                aria-label="Close rejection modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <p className="t-meta">
               Specify the reason for rejection. The user's vault balance will remain intact and will return to active status.
             </p>
 
             <div>
-              <label className="block t-eyebrow mb-1">Reason for Rejection</label>
+              <label className="lg-label">Reason for Rejection</label>
               <input
                 type="text"
                 placeholder="e.g. Account name mismatch, incorrect mobile money number"
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-sunken border border-line rounded-xl text-ink focus:outline-none focus:border-accent"
+                className="lg-input"
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => setRejectingId(null)}
                 className="lg-btn lg-btn-quiet lg-btn-sm"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleReject}
                 disabled={isProcessing}
                 className="lg-btn lg-btn-danger lg-btn-sm disabled:opacity-50"
               >
                 {isProcessing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Reject Request</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete User Confirmation Sub-Modal */}
+      {userToDelete && (
+        <div
+          className="lg-scrim z-60 animate-in fade-in"
+          onClick={() => !isDeletingUser && setUserToDelete(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-user-title"
+        >
+          <div
+            className="lg-sheet max-w-md p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="lg-sheet-grip mb-1" aria-hidden="true" />
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <h3 id="delete-user-title" className="t-card text-neg">Delete User Account</h3>
+              <button
+                type="button"
+                onClick={() => setUserToDelete(null)}
+                disabled={isDeletingUser}
+                className="lg-iconbtn"
+                aria-label="Cancel delete user"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="t-body">
+              Are you sure you want to permanently delete user <strong className="text-ink">@{userToDelete.username}</strong>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setUserToDelete(null)}
+                disabled={isDeletingUser}
+                className="lg-btn lg-btn-quiet lg-btn-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteUser}
+                disabled={isDeletingUser}
+                className="lg-btn lg-btn-danger lg-btn-sm disabled:opacity-50"
+              >
+                {isDeletingUser && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete User</span>
               </button>
             </div>
           </div>

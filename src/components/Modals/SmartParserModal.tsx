@@ -294,20 +294,24 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
       role="dialog"
       aria-modal="true"
       aria-labelledby="smart-parser-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-ink/70 backdrop-blur-sm animate-in fade-in-50 duration-200"
+      className="lg-scrim"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="relative w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-line shadow-2xl overflow-hidden">
+      <div className="lg-sheet relative max-w-xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
+        <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-line flex items-center justify-between shrink-0 bg-surface">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 pr-2">
             <div className="w-8 h-8 rounded-xl bg-sunken border border-line flex items-center justify-center text-ink shrink-0">
               <ReceiptText className="w-4 h-4 text-ink" strokeWidth={1.8} />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 id="smart-parser-title" className="text-sm sm:text-base font-bold text-ink">
                 MoMo &amp; Receipt Parser
               </h2>
-              <p className="text-[11px] text-ink-3">
+              <p className="text-xs text-ink-3 truncate">
                 Auto-extract Ghana MoMo alerts, bank SMS, or receipt photos
               </p>
             </div>
@@ -315,7 +319,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-ink-3 hover:text-ink hover:bg-surface-raised transition-colors"
+            className="lg-iconbtn shrink-0"
             aria-label="Close dialog"
           >
             <X className="w-4 h-4" />
@@ -323,31 +327,29 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
         </div>
 
         {/* Tab Selector */}
-        <div className="flex border-b border-line bg-surface-raised/40 p-1 text-xs shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('sms')}
-            className={`flex-1 py-2 px-3 rounded-lg font-medium flex items-center justify-center gap-2 transition-all ${
-              activeTab === 'sms'
-                ? 'bg-surface text-ink shadow-sm border border-line'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-accent" />
-            <span>Paste MoMo / Bank SMS</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('receipt')}
-            className={`flex-1 py-2 px-3 rounded-lg font-medium flex items-center justify-center gap-2 transition-all ${
-              activeTab === 'receipt'
-                ? 'bg-surface text-ink shadow-sm border border-line'
-                : 'text-ink-3 hover:text-ink'
-            }`}
-          >
-            <Camera className="w-3.5 h-3.5 text-accent" />
-            <span>Scan Receipt Photo</span>
-          </button>
+        <div className="px-4 sm:px-5 py-2.5 border-b border-line bg-sunken/60 shrink-0">
+          <div className="lg-seg w-full" role="tablist" aria-label="Parser input mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'sms'}
+              onClick={() => setActiveTab('sms')}
+              className="flex-1 flex items-center justify-center gap-2"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-accent" />
+              <span>Paste MoMo / Bank SMS</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'receipt'}
+              onClick={() => setActiveTab('receipt')}
+              className="flex-1 flex items-center justify-center gap-2"
+            >
+              <Camera className="w-3.5 h-3.5 text-accent" />
+              <span>Scan Receipt Photo</span>
+            </button>
+          </div>
         </div>
 
         {/* Modal Scrollable Body */}
@@ -355,12 +357,12 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
           {activeTab === 'sms' ? (
             <div className="space-y-3">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                   <label className="text-xs font-semibold text-ink flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5 text-ink-3" />
                     SMS Alert Text
                   </label>
-                  <span className="text-[10px] text-ink-3 font-mono-num">
+                  <span className="text-xs text-ink-3 font-mono-num">
                     MTN MoMo · Telecel · AT · Banks
                   </span>
                 </div>
@@ -369,19 +371,19 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                   value={smsText}
                   onChange={(e) => handleSmsChange(e.target.value)}
                   placeholder="e.g. Payment received for GHS 250.00 from KODJO MENSAH. Current Balance: GHS 1,450.00. Ref: 28472910..."
-                  className="lg-input w-full text-xs font-mono resize-none leading-relaxed"
+                  className="lg-input w-full text-xs font-mono-num resize-none leading-relaxed"
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] text-ink-3">
-                  Local regex parsing runs instantly offline. AI deep scan extracts complex details.
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p className="text-xs text-ink-3">
+                  Local regex runs instantly offline. AI deep scan extracts complex details.
                 </p>
                 <button
                   type="button"
                   onClick={handleParseWithAI}
                   disabled={isProcessing || !smsText.trim()}
-                  className="lg-btn lg-btn-quiet lg-btn-sm flex items-center gap-1.5 text-accent"
+                  className="lg-btn lg-btn-quiet lg-btn-sm flex items-center gap-1.5 text-accent shrink-0"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isProcessing ? 'animate-spin' : ''}`} />
                   <span>{isProcessing ? 'Analyzing...' : 'Parse with AI'}</span>
@@ -412,8 +414,9 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                       setPreviewImage(null);
                       if (fileInputRef.current) fileInputRef.current.value = '';
                     }}
-                    className="absolute top-2 right-2 p-1.5 rounded-lg bg-ink/80 text-surface hover:bg-ink transition-colors"
+                    className="absolute top-2 right-2 p-2 rounded-lg bg-solid text-on-solid hover:bg-solid-hover transition-colors"
                     title="Remove image"
+                    aria-label="Remove image"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -422,16 +425,16 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full border-2 border-dashed border-line hover:border-accent/50 rounded-xl p-6 flex flex-col items-center justify-center gap-2 bg-surface-raised/30 hover:bg-surface-raised transition-colors group cursor-pointer"
+                  className="w-full border-2 border-dashed border-line hover:border-line-strong rounded-xl p-6 flex flex-col items-center justify-center gap-2 bg-sunken/60 hover:bg-sunken transition-colors group cursor-pointer"
                 >
-                  <div className="w-10 h-10 rounded-full bg-accent/10 flex items-center justify-center text-accent group-hover:scale-110 transition-transform">
+                  <div className="w-10 h-10 rounded-full bg-accent-soft flex items-center justify-center text-accent group-hover:scale-105 transition-transform">
                     <Upload className="w-5 h-5" />
                   </div>
                   <div className="text-center">
                     <p className="text-xs font-semibold text-ink">
                       Take photo or upload receipt
                     </p>
-                    <p className="text-[11px] text-ink-3 mt-0.5">
+                    <p className="text-xs text-ink-3 mt-0.5">
                       Supports JPG, PNG, WEBP invoices and receipts
                     </p>
                   </div>
@@ -439,7 +442,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
               )}
 
               {isProcessing && (
-                <div className="p-2.5 rounded-xl bg-accent/10 border border-accent/20 flex items-center gap-2 text-accent text-xs">
+                <div className="p-2.5 rounded-xl bg-accent-soft border border-line flex items-center gap-2 text-accent text-xs">
                   <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
                   <span>Gemini Vision AI is analyzing merchant, total amount, and line items...</span>
                 </div>
@@ -448,13 +451,13 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
           )}
 
           {/* Parsed Result Form & Editor */}
-          <form onSubmit={handleAddToLedger} className="pt-2 border-t border-line space-y-3.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-ink uppercase tracking-wider">
+          <form onSubmit={handleAddToLedger} className="pt-3 border-t border-line space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="lg-label text-ink">
                 Transaction Preview &amp; Edit
               </span>
               {parsedData && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono-num px-2 py-0.5 rounded-full bg-accent/15 text-accent font-semibold">
+                <span className="lg-tag lg-tag-accent font-mono-num">
                   <CheckCircle2 className="w-3 h-3" />
                   {parsedData.source === 'ai' ? 'AI Extracted' : 'Offline Match'}
                 </span>
@@ -471,7 +474,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                 }}
                 className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
                   formType === 'expense'
-                    ? 'border-neg/40 bg-neg/10 text-neg'
+                    ? 'border-line-strong bg-neg-soft text-neg'
                     : 'border-line text-ink-3 hover:text-ink'
                 }`}
               >
@@ -486,7 +489,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                 }}
                 className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
                   formType === 'income'
-                    ? 'border-pos/40 bg-pos/10 text-pos'
+                    ? 'border-line-strong bg-pos-soft text-pos'
                     : 'border-line text-ink-3 hover:text-ink'
                 }`}
               >
@@ -508,7 +511,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                   placeholder="0.00"
                   value={formAmount}
                   onChange={(e) => setFormAmount(e.target.value)}
-                  className="lg-input w-full text-sm font-mono-num font-bold"
+                  className="lg-input w-full text-sm font-mono-num num font-bold"
                 />
               </div>
               <div>
@@ -518,7 +521,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                 <select
                   value={formCurrency}
                   onChange={(e) => setFormCurrency(e.target.value)}
-                  className="lg-input w-full text-xs font-mono-num font-semibold"
+                  className="lg-select w-full text-xs font-mono-num font-semibold"
                 >
                   <option value="GHS">GHS (GH₵)</option>
                   <option value="USD">USD ($)</option>
@@ -537,7 +540,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                 <select
                   value={formCategory}
                   onChange={(e) => setFormCategory(e.target.value)}
-                  className="lg-input w-full text-xs"
+                  className="lg-select w-full text-xs"
                 >
                   {(formType === 'income' ? COMMON_INCOME_CATEGORIES : COMMON_EXPENSE_CATEGORIES).map(
                     (cat) => (
@@ -557,7 +560,7 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
                   required
                   value={formDate}
                   onChange={(e) => setFormDate(e.target.value)}
-                  className="lg-input w-full text-xs font-mono-num"
+                  className="lg-input w-full text-xs font-mono-num num"
                 />
               </div>
             </div>
@@ -577,9 +580,9 @@ export const SmartParserModal: React.FC<SmartParserModalProps> = ({ isOpen, onCl
             </div>
 
             {formReference && (
-              <div className="text-[11px] text-ink-3 flex items-center justify-between px-1">
+              <div className="text-xs text-ink-3 flex items-center justify-between px-1">
                 <span>Reference ID:</span>
-                <span className="font-mono text-ink font-semibold">{formReference}</span>
+                <span className="font-mono-num num text-ink font-semibold">{formReference}</span>
               </div>
             )}
 
