@@ -65,7 +65,7 @@ export const api = {
   login: (pin: string) => request<{ success: boolean; message: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
   logout: () => request<{ success: boolean }>('/api/auth/logout', { method: 'POST' }),
   forgotPassword: (identifier: string) =>
-    request<{ success: boolean; message: string; email: string; username?: string; resetCode?: string }>('/api/auth/forgot-password', {
+    request<{ success: boolean; message: string }>('/api/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ identifier }),
     }),
@@ -79,7 +79,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ currentPin, newPin }),
     }),
-  loginWithGoogle: (data: { credential?: string; email?: string; name?: string; requestedUsername?: string }) =>
+  loginWithGoogle: (data: { credential: string; requestedUsername?: string }) =>
     request<{ success: boolean; token: string; user: User; isNewUser: boolean }>('/api/auth/google', {
       method: 'POST',
       body: JSON.stringify(data),

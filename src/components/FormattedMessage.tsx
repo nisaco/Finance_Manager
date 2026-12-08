@@ -7,6 +7,15 @@ interface FormattedMessageProps {
   className?: string;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderKatex(tex: string, displayMode: boolean): string {
   try {
     return katex.renderToString(tex.trim(), {
@@ -14,9 +23,10 @@ function renderKatex(tex: string, displayMode: boolean): string {
       throwOnError: false,
       output: 'htmlAndMathml',
       strict: false,
+      trust: false,
     });
   } catch {
-    return `<span class="font-mono text-warn">${tex}</span>`;
+    return `<span class="font-mono text-warn">${escapeHtml(tex)}</span>`;
   }
 }
 

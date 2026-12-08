@@ -48,9 +48,10 @@ export class PaystackService {
   // 1. Fetch Banks and Mobile Money Providers
   public async getBanks(country = 'ghana'): Promise<PaystackBank[]> {
     const key = this.getSecretKey();
+    const cleanCountry = typeof country === 'string' && /^[a-zA-Z_-]{2,32}$/.test(country.trim()) ? country.trim().toLowerCase() : 'ghana';
     if (this.isKeyConfigured()) {
       try {
-        const res = await axios.get(`${PAYSTACK_BASE_URL}/bank?country=${country}`, {
+        const res = await axios.get(`${PAYSTACK_BASE_URL}/bank?country=${encodeURIComponent(cleanCountry)}`, {
           headers: { Authorization: `Bearer ${key}` },
           timeout: 7000,
         });
@@ -272,11 +273,14 @@ export class PaystackService {
   // 5. Verify Webhook Signature
   public verifyWebhookSignature(rawBody: string, signatureHeader?: string): boolean {
     const secret = process.env.PAYSTACK_WEBHOOK_SECRET || this.getSecretKey();
-    if (!secret || !signatureHeader) return false;
+    if (!secret || !signatureHeader || typeof signatureHeader !== 'string') return false;
 
     try {
       const hash = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
-      return hash === signatureHeader;
+      const expectedBuf = Buffer.from(hash, 'utf8');
+      const receivedBuf = Buffer.from(signatureHeader.trim().toLowerCase(), 'utf8');
+      if (expectedBuf.length !== receivedBuf.length) return false;
+      return crypto.timingSafeEqual(expectedBuf, receivedBuf);
     } catch (err) {
       console.error('Signature verification error:', err);
       return false;
@@ -292,7 +296,7 @@ export class PaystackService {
     const key = this.getSecretKey();
     if (this.isKeyConfigured()) {
       try {
-        const res = await axios.get(`${PAYSTACK_BASE_URL}/transfer/verify/${reference}`, {
+        const res = await axios.get(`${PAYSTACK_BASE_URL}/transfer/verify/${encodeURIComponent(reference)}`, {
           headers: { Authorization: `Bearer ${key}` },
           timeout: 8000,
         });
@@ -428,15 +432,18 @@ export class PaystackService {
 
     if (this.isKeyConfigured()) {
       try {
-        const res = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${reference}`, {
+        const res = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, {
           headers: { Authorization: `Bearer ${key}` },
           timeout: 9000,
         });
 
         rawData = res.data?.data;
         if (rawData?.status === 'success') {
-          isSuccess = true;
-          gatewayMessage = rawData.gateway_response || 'Paystack payment successful';
+          const paidAmountUnits = Number(((rawData.amount || 0) / 100).toFixed(2));
+          if (paidAmountUnits + 0.01 >= Number(existing.amount || 0)) {
+            isSuccess = true;
+            gatewayMessage = rawData.gateway_response || 'Paystack payment successful';
+          }
         } else if (rawData?.status === 'failed') {
           await dbManager.updateTransferStatus(reference, 'failed', rawData, rawData.gateway_response || 'Payment declined');
           return { status: 'failed', message: rawData.gateway_response || 'Payment failed', transfer: await dbManager.getTransferByReference(reference) };
@@ -444,10 +451,8 @@ export class PaystackService {
       } catch (err: any) {
         console.warn('Live verify transaction failed:', err?.response?.data || err?.message);
       }
-    }
-
-    // In simulated sandbox mode (or if simulated test reference)
-    if (!this.isKeyConfigured() || reference.startsWith('LEDGER_DEP_')) {
+    } else {
+      // Simulated sandbox mode ONLY when no Paystack secret key is configured
       isSuccess = true;
       gatewayMessage = 'Sandbox payment simulation confirmed via Paystack Test rail';
     }

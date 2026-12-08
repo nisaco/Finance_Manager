@@ -17,6 +17,11 @@ function formatAmount(amount: number, currency = 'GHS'): string {
   return `${currency} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function sanitizeSpreadsheetCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
 /**
  * 1. Export Transactions as CSV (.csv)
  */
@@ -27,13 +32,13 @@ export function exportTransactionsCsv(options: TransactionExportOptions): void {
 
   const headers = ['Date', 'Type', 'Category', 'Amount', 'Currency', 'Note', 'Recurring'];
   const rows = transactions.map((t) => [
-    t.date,
-    t.type.toUpperCase(),
-    `"${(t.category || '').replace(/"/g, '""')}"`,
+    sanitizeSpreadsheetCell(t.date),
+    sanitizeSpreadsheetCell(t.type.toUpperCase()),
+    `"${sanitizeSpreadsheetCell(t.category || '').replace(/"/g, '""')}"`,
     t.amount.toFixed(2),
-    t.currency || currency,
-    `"${(t.note || '').replace(/"/g, '""')}"`,
-    t.recurring || 'none',
+    sanitizeSpreadsheetCell(t.currency || currency),
+    `"${sanitizeSpreadsheetCell(t.note || '').replace(/"/g, '""')}"`,
+    sanitizeSpreadsheetCell(t.recurring || 'none'),
   ]);
 
   const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -62,10 +67,10 @@ export function exportTransactionsExcel(options: TransactionExportOptions): void
   const netFlow = totalInflow - totalOutflow;
 
   const headerRows = [
-    [title.toUpperCase()],
-    [subtitle || `Statement for Profile: ${profile.name}`],
+    [sanitizeSpreadsheetCell(title.toUpperCase())],
+    [sanitizeSpreadsheetCell(subtitle || `Statement for Profile: ${profile.name}`)],
     ['Generated On', new Date().toLocaleString()],
-    ['Currency', currency],
+    ['Currency', sanitizeSpreadsheetCell(currency)],
     [],
     ['EXECUTIVE CASH FLOW', 'AMOUNT'],
     ['Total Income (Inflow)', totalInflow],
@@ -77,13 +82,13 @@ export function exportTransactionsExcel(options: TransactionExportOptions): void
   ];
 
   const dataRows = transactions.map((t) => [
-    t.date,
-    t.type.toUpperCase(),
-    t.category,
+    sanitizeSpreadsheetCell(t.date),
+    sanitizeSpreadsheetCell(t.type.toUpperCase()),
+    sanitizeSpreadsheetCell(t.category),
     t.amount,
-    t.currency || currency,
-    t.note || '',
-    t.recurring || 'none',
+    sanitizeSpreadsheetCell(t.currency || currency),
+    sanitizeSpreadsheetCell(t.note || ''),
+    sanitizeSpreadsheetCell(t.recurring || 'none'),
   ]);
 
   const combinedRows = [...headerRows, ...dataRows];

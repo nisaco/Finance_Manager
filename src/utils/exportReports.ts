@@ -16,6 +16,11 @@ export interface ReportExportData {
   };
 }
 
+function sanitizeSpreadsheetCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
 /**
  * Export complete financial report as Excel spreadsheet (.xlsx)
  */
@@ -30,9 +35,9 @@ export function exportFinancialReportExcel(data: ReportExportData): void {
   const summaryRows = [
     ['LEDGER FINANCIAL EXECUTIVE SUMMARY'],
     ['Generated On', new Date().toLocaleString()],
-    ['Profile Name', profile.name],
-    ['Profile Type', profile.type],
-    ['Currency', currency],
+    ['Profile Name', sanitizeSpreadsheetCell(profile.name)],
+    ['Profile Type', sanitizeSpreadsheetCell(profile.type)],
+    ['Currency', sanitizeSpreadsheetCell(currency)],
     [],
     ['KEY PERFORMANCE INDICATORS', 'AMOUNT'],
     ['Total Income (Inflow)', `${currency} ${summary.totalIncome.toFixed(2)}`],
@@ -48,52 +53,52 @@ export function exportFinancialReportExcel(data: ReportExportData): void {
 
   // 2. Transactions Sheet
   const txRows = transactions.map((t) => ({
-    'Date': t.date,
-    'Type': t.type.toUpperCase(),
-    'Category': t.category,
+    'Date': sanitizeSpreadsheetCell(t.date),
+    'Type': sanitizeSpreadsheetCell(t.type.toUpperCase()),
+    'Category': sanitizeSpreadsheetCell(t.category),
     'Amount': t.amount,
-    'Currency': t.currency,
-    'Note / Description': t.note || '',
-    'Recurring': t.recurring || 'none',
+    'Currency': sanitizeSpreadsheetCell(t.currency),
+    'Note / Description': sanitizeSpreadsheetCell(t.note || ''),
+    'Recurring': sanitizeSpreadsheetCell(t.recurring || 'none'),
   }));
   const wsTx = XLSX.utils.json_to_sheet(txRows.length > 0 ? txRows : [{ 'Notice': 'No transactions recorded' }]);
   XLSX.utils.book_append_sheet(wb, wsTx, 'Transactions');
 
   // 3. Budgets Sheet
   const budgetRows = budgets.map((b) => ({
-    'Category': b.category,
+    'Category': sanitizeSpreadsheetCell(b.category),
     'Budget Limit': b.limit,
     'Current Spent (Capped 105%)': b.spent ?? 0,
     'Raw Actual Spent': b.rawSpent ?? b.spent ?? 0,
     'Remaining': b.remaining ?? Math.max(0, b.limit - (b.spent || 0)),
     'Status': b.status === 'exceeded_locked' ? 'EXCEEDED (FROZEN AT 105%)' : 'NORMAL',
-    'Currency': b.currency,
+    'Currency': sanitizeSpreadsheetCell(b.currency),
   }));
   const wsBudgets = XLSX.utils.json_to_sheet(budgetRows.length > 0 ? budgetRows : [{ 'Notice': 'No budgets set' }]);
   XLSX.utils.book_append_sheet(wb, wsBudgets, 'Budgets');
 
   // 4. Savings Vaults Sheet
   const goalRows = goals.map((g) => ({
-    'Vault Name': g.name,
+    'Vault Name': sanitizeSpreadsheetCell(g.name),
     'Target Amount': g.target,
     'Total Saved': g.current || 0,
-    'Target Deadline': g.deadline || 'No Deadline',
-    'Status': (g.status || 'active').toUpperCase(),
-    'Currency': g.currency,
+    'Target Deadline': sanitizeSpreadsheetCell(g.deadline || 'No Deadline'),
+    'Status': sanitizeSpreadsheetCell((g.status || 'active').toUpperCase()),
+    'Currency': sanitizeSpreadsheetCell(g.currency),
   }));
   const wsGoals = XLSX.utils.json_to_sheet(goalRows.length > 0 ? goalRows : [{ 'Notice': 'No savings vaults' }]);
   XLSX.utils.book_append_sheet(wb, wsGoals, 'Savings Vaults');
 
   // 5. Debts Sheet
   const debtRows = debts.map((d) => ({
-    'Counterparty': d.person,
+    'Counterparty': sanitizeSpreadsheetCell(d.person),
     'Direction': d.direction === 'i_owe' ? 'I OWE' : 'OWED TO ME',
     'Total Amount': d.amount,
     'Amount Settled': d.paid || 0,
     'Remaining Balance': Math.max(0, d.amount - (d.paid || 0)),
-    'Due Date': d.dueDate || 'Open',
+    'Due Date': sanitizeSpreadsheetCell(d.dueDate || 'Open'),
     'Status': (d.paid >= d.amount ? 'SETTLED' : 'ACTIVE'),
-    'Currency': d.currency,
+    'Currency': sanitizeSpreadsheetCell(d.currency),
   }));
   const wsDebts = XLSX.utils.json_to_sheet(debtRows.length > 0 ? debtRows : [{ 'Notice': 'No debt obligations' }]);
   XLSX.utils.book_append_sheet(wb, wsDebts, 'Debts & Obligations');

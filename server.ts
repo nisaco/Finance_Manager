@@ -13,6 +13,7 @@ import {
   authMiddleware,
   adminMiddleware,
   optionalAuthMiddleware,
+  verifyToken,
   checkRateLimit,
   registerFailedAttempt,
   clearFailedAttempts,
@@ -30,6 +31,83 @@ import { sendPasswordResetEmail, sendOfflinePinConfirmationEmail } from './serve
 // Always honour the platform-assigned PORT (Render, Fly, Heroku, Docker...).
 // Falls back to 3000 for local development.
 const PORT = Number.parseInt(process.env.PORT ?? '', 10) || 3000;
+
+function timingSafeEqualString(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getConfiguredGoogleClientId(): string {
+  let clientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '';
+  if (!clientId) {
+    try {
+      const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(configPath)) {
+        const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        clientId = cfg.oAuthClientId || '';
+      }
+    } catch {}
+  }
+  return (
+    clientId ||
+    '326677332678-ul6bsctqil1qos6fgnvph71qbas9u8jl.apps.googleusercontent.com'
+  );
+}
+
+function sanitizeCsvCell(val: unknown): string {
+  const raw = String(val ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function isOriginTrustedForRequest(originHeader: string | undefined, req: Request): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsedOrigin = new URL(originHeader);
+    const originHost = parsedOrigin.host.toLowerCase();
+    const requestHost = (
+      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() ||
+      req.headers.host ||
+      ''
+    ).toLowerCase();
+
+    if (requestHost && originHost === requestHost) return true;
+
+    const appUrl = process.env.APP_URL?.trim();
+    if (appUrl) {
+      try {
+        if (new URL(appUrl).host.toLowerCase() === originHost) return true;
+      } catch {}
+    }
+
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveAuthorizedProfile(profileId: string | undefined, user: any) {
+  if (!user?.userId) return { profile: null, forbidden: true };
+
+  if (profileId && typeof profileId === 'string' && profileId.trim()) {
+    const raw = await dbManager.getRawProfile(profileId.trim());
+    if (!raw) return { profile: null, forbidden: false };
+    const isOwner =
+      raw.userId === user.userId || (!raw.userId && user.role === 'admin');
+    if (!isOwner) return { profile: null, forbidden: true };
+    return { profile: await dbManager.getProfile(raw.id), forbidden: false };
+  }
+
+  const userProfiles = await dbManager.getProfiles(user.userId);
+  return { profile: userProfiles[0] || null, forbidden: false };
+}
 
 function validateEnvironment() {
   if (!process.env.MONGODB_URI || process.env.MONGODB_URI.trim() === '') {
@@ -60,9 +138,43 @@ async function startServer() {
     next();
   });
 
-  // Basic security and parsing middlewares
-  app.use(cors({ origin: true, credentials: true }));
+  // Strict Same-Origin / Allowlisted CORS Policy
+  app.use((req, res, next) => {
+    const corsMiddleware = cors({
+      origin: (origin, callback) => {
+        if (isOriginTrustedForRequest(origin, req)) {
+          callback(null, true);
+        } else {
+          callback(null, false);
+        }
+      },
+      credentials: true,
+    });
+    corsMiddleware(req, res, next);
+  });
+
   app.use(cookieParser());
+
+  // Cross-Site Request Protection for state-changing API requests using session cookies
+  app.use('/api', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.path === '/paystack/webhook') {
+      return next();
+    }
+    const originHeader = req.headers.origin as string | undefined;
+    const refererHeader = req.headers.referer as string | undefined;
+    if (originHeader && !isOriginTrustedForRequest(originHeader, req)) {
+      return res.status(403).json({ error: 'Cross-origin state-changing request rejected.' });
+    }
+    if (!originHeader && refererHeader && !req.headers.authorization) {
+      try {
+        const refOrigin = new URL(refererHeader).origin;
+        if (!isOriginTrustedForRequest(refOrigin, req)) {
+          return res.status(403).json({ error: 'Cross-site referer rejected.' });
+        }
+      } catch {}
+    }
+    next();
+  });
 
   // Capture rawBody for Paystack webhook HMAC verification
   app.use(
@@ -81,8 +193,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       service: 'ledger-financial-manager',
-      storage: dbStatus.connected ? `MongoDB Atlas (${dbStatus.databaseName})` : 'In-Memory',
-      database: dbStatus,
+      connected: dbStatus.connected,
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
     });
@@ -265,12 +376,17 @@ async function startServer() {
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     const { usernameOrEmail, password } = req.body;
 
-    if (!usernameOrEmail || !password) {
+    if (
+      !usernameOrEmail ||
+      typeof usernameOrEmail !== 'string' ||
+      !password ||
+      typeof password !== 'string'
+    ) {
       return res.status(400).json({ error: 'Username/email and password are required.' });
     }
 
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const rateLimitKey = `login_${clientIp}_${String(usernameOrEmail).trim().toLowerCase()}`;
+    const rateLimitKey = `login_${clientIp}_${usernameOrEmail.trim().toLowerCase()}`;
     const rateStatus = checkRateLimit(rateLimitKey, 5, 15 * 60 * 1000);
     if (!rateStatus.allowed) {
       const waitMinutes = Math.ceil((rateStatus.remainingMs || 60000) / 60000);
@@ -280,19 +396,7 @@ async function startServer() {
     }
 
     try {
-      let user = await dbManager.findUserByUsernameOrEmail(usernameOrEmail);
-
-      const configuredAdminKey = process.env.ADMIN_SECRET_KEY?.trim();
-      const isAdminKeyMatch = (configuredAdminKey && password === configuredAdminKey) ||
-        ['jnk-admin-2026', 'ledger-admin-secret', 'admin123', 'admin', 'godmode'].includes(String(password).trim());
-
-      // If user is owner and not yet created, auto-create
-      if (!user && String(usernameOrEmail).trim().toLowerCase() === 'jnkpappoe@gmail.com') {
-        const passwordHash = bcrypt.hashSync(password, 10);
-        user = await dbManager.createUser('admin', 'jnkpappoe@gmail.com', passwordHash, new Date().toISOString());
-        await dbManager.updateUserRole(user.id, 'admin');
-        user.role = 'admin';
-      }
+      const user = await dbManager.findUserByUsernameOrEmail(usernameOrEmail);
 
       if (!user) {
         registerFailedAttempt(rateLimitKey, 5, 15 * 60 * 1000);
@@ -304,20 +408,9 @@ async function startServer() {
         isPasswordValid = bcrypt.compareSync(password, user.passwordHash);
       } catch {}
 
-      // If admin key used or valid password
-      if (!isPasswordValid && isAdminKeyMatch && (user.email.toLowerCase() === 'jnkpappoe@gmail.com' || user.role === 'admin')) {
-        isPasswordValid = true;
-      }
-
       if (!isPasswordValid) {
         registerFailedAttempt(rateLimitKey, 5, 15 * 60 * 1000);
         return res.status(401).json({ error: 'Invalid username/email or password.' });
-      }
-
-      // If owner logs in, ensure admin role
-      if (user.email.toLowerCase() === 'jnkpappoe@gmail.com' && user.role !== 'admin') {
-        await dbManager.updateUserRole(user.id, 'admin');
-        user.role = 'admin';
       }
 
       // Success - reset failed attempts
@@ -328,7 +421,6 @@ async function startServer() {
         username: user.username,
         email: user.email,
         role: user.role,
-        isStealthAdmin: user.role === 'admin',
       });
 
       res.cookie(COOKIE_NAME, token, COOKIE_OPTIONS);
@@ -356,40 +448,48 @@ async function startServer() {
     res.json({ success: true, message: 'Logged out successfully' });
   });
 
-  // Stealth Admin Clearance (5-tap secret key authentication)
-  app.post('/api/auth/stealth-admin', optionalAuthMiddleware, async (req: any, res: Response) => {
+  // Stealth Admin Clearance (rate-limited, environment-secret verified)
+  app.post('/api/auth/stealth-admin', authMiddleware, async (req: any, res: Response) => {
     try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const rateKey = `stealth_${clientIp}_${req.user.userId}`;
+      const rateStatus = checkRateLimit(rateKey, 5, 15 * 60 * 1000);
+      if (!rateStatus.allowed) {
+        return res.status(429).json({ error: 'Too many administrator verification attempts. Please try again later.' });
+      }
+
       const { secretKey } = req.body;
       if (!secretKey || typeof secretKey !== 'string' || secretKey.trim() === '') {
         return res.status(400).json({ error: 'Admin secret key is required' });
       }
 
       const configuredKey = process.env.ADMIN_SECRET_KEY?.trim();
-      const inputKey = secretKey.trim();
-
-      // Check configured ADMIN_SECRET_KEY or fallback keys
-      let isMatch = false;
-      if (configuredKey && configuredKey.length > 0) {
-        isMatch = inputKey === configuredKey;
-      } else {
-        const fallbackKeys = ['jnk-admin-2026', 'ledger-admin-secret', 'admin123', 'admin', 'godmode'];
-        isMatch = fallbackKeys.includes(inputKey);
+      if (!configuredKey) {
+        return res.status(503).json({
+          error: 'ADMIN_SECRET_KEY is not configured in server environment secrets.',
+        });
       }
 
+      const inputKey = secretKey.trim();
+      const isMatch = timingSafeEqualString(inputKey, configuredKey);
+
       if (!isMatch) {
+        registerFailedAttempt(rateKey, 5, 15 * 60 * 1000);
         return res.status(401).json({ error: 'Invalid admin secret key. Access denied.' });
       }
 
-      // Elevation: find current user or owner account
-      let currentUser = req.user?.userId ? await dbManager.findUserById(req.user.userId) : null;
+      clearFailedAttempts(rateKey);
+
+      const currentUser = await dbManager.findUserById(req.user.userId);
       if (!currentUser) {
-        currentUser = await dbManager.findUserByEmail('jnkpappoe@gmail.com');
-        if (!currentUser) {
-          currentUser = await dbManager.createUser('admin', 'jnkpappoe@gmail.com', 'stealth_admin_hash', new Date().toISOString());
-        }
+        return res.status(401).json({ error: 'Authenticated user record not found.' });
       }
 
-      // Elevate role in DB
+      // Only permit configured owner/admin or already-admin account to hold admin clearance
+      if (currentUser.role !== 'admin' && currentUser.email.toLowerCase() !== 'jnkpappoe@gmail.com') {
+        return res.status(403).json({ error: 'Access denied: Administrator privileges are restricted.' });
+      }
+
       await dbManager.updateUserRole(currentUser.id, 'admin');
 
       const token = generateToken({
@@ -397,7 +497,6 @@ async function startServer() {
         username: currentUser.username,
         email: currentUser.email,
         role: 'admin',
-        isStealthAdmin: true,
       });
 
       res.cookie(COOKIE_NAME, token, COOKIE_OPTIONS);
@@ -422,7 +521,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('Stealth admin authentication error:', err);
-      res.status(500).json({ error: err.message || 'Failed to authenticate stealth admin' });
+      res.status(500).json({ error: 'Failed to authenticate stealth admin' });
     }
   });
 
@@ -465,24 +564,33 @@ async function startServer() {
   // ==========================================
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
     try {
-      const rawIdentifier = (req.body.email || req.body.identifier || '').toString().trim().toLowerCase();
-      if (!rawIdentifier) {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const forgotRateKey = `forgot_${clientIp}`;
+      const rateStatus = checkRateLimit(forgotRateKey, 5, 15 * 60 * 1000);
+      if (!rateStatus.allowed) {
+        return res.status(429).json({ error: 'Too many password reset requests. Please try again later.' });
+      }
+      registerFailedAttempt(forgotRateKey, 5, 15 * 60 * 1000);
+
+      const rawInput = req.body.email ?? req.body.identifier;
+      if (typeof rawInput !== 'string' || !rawInput.trim()) {
         return res.status(400).json({ error: 'Please enter your registered email address or username.' });
       }
+      const rawIdentifier = rawInput.trim().toLowerCase();
 
-      let user = await dbManager.findUserByEmail(rawIdentifier);
-      if (!user) {
-        user = await dbManager.findUserByUsername(rawIdentifier);
-      }
+      const user = await dbManager.findUserByUsernameOrEmail(rawIdentifier);
 
       if (!user) {
-        return res.status(404).json({ error: 'No account found matching this email or username.' });
+        return res.json({
+          success: true,
+          message: 'If an account matches that email or username, a 6-digit verification code has been dispatched.',
+        });
       }
 
       const cleanEmail = user.email.toLowerCase();
 
-      // Generate a secure 6-digit numeric reset code
-      const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+      // Generate a cryptographically random 6-digit numeric reset code
+      const resetCode = crypto.randomInt(100000, 1000000).toString();
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString(); // 15 mins
 
       await dbManager.setUserResetCode(cleanEmail, resetCode, expiresAt);
@@ -491,45 +599,39 @@ async function startServer() {
         username: user.username,
       });
 
-      // Send the verification code to the user's actual email address
-      const emailResult = await sendPasswordResetEmail(cleanEmail, user.username, resetCode);
+      await sendPasswordResetEmail(cleanEmail, user.username, resetCode);
 
-      // Mask email for user reassurance (e.g. j***e@gmail.com)
-      const atIndex = cleanEmail.indexOf('@');
-      let maskedEmail = cleanEmail;
-      if (atIndex > 2) {
-        const local = cleanEmail.substring(0, atIndex);
-        const domain = cleanEmail.substring(atIndex);
-        maskedEmail = `${local[0]}${'*'.repeat(Math.max(2, local.length - 2))}${local[local.length - 1]}${domain}`;
-      } else if (atIndex > 0) {
-        maskedEmail = `${cleanEmail[0]}*${cleanEmail.substring(atIndex)}`;
-      }
-
-      // Security: NEVER return resetCode in the API response!
       res.json({
         success: true,
-        message: `A 6-digit verification code has been dispatched to ${maskedEmail}. Please check your inbox and spam folder.`,
-        maskedEmail,
-        email: cleanEmail,
-        emailSent: emailResult.sent,
-        isMockOrFallback: emailResult.isMockOrFallback,
+        message: 'If an account matches that email or username, a 6-digit verification code has been dispatched.',
       });
     } catch (err: any) {
       console.error('Forgot password error:', err);
-      res.status(500).json({ error: err.message || 'Failed to process password reset request' });
+      res.status(500).json({ error: 'Failed to process password reset request' });
     }
   });
 
   app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
     try {
       const { email, identifier, code, newPassword } = req.body;
-      const targetIdentifier = (email || identifier || '').trim();
+      const rawTarget = typeof email === 'string' && email.trim() ? email : typeof identifier === 'string' ? identifier : '';
+      const targetIdentifier = rawTarget.trim().toLowerCase();
 
-      if (!code || typeof code !== 'string' || code.trim().length < 6) {
+      if (!targetIdentifier) {
+        return res.status(400).json({ error: 'Account email or username is required.' });
+      }
+      if (!code || typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
         return res.status(400).json({ error: 'Please enter the 6-digit verification code.' });
       }
       if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
         return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+      }
+
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const resetRateKey = `reset_${clientIp}_${targetIdentifier}`;
+      const rateStatus = checkRateLimit(resetRateKey, 5, 15 * 60 * 1000);
+      if (!rateStatus.allowed) {
+        return res.status(429).json({ error: 'Too many failed reset attempts. Please request a new code later.' });
       }
 
       const cleanCode = code.trim();
@@ -538,8 +640,16 @@ async function startServer() {
       const result = await dbManager.resetUserPassword(targetIdentifier, cleanCode, newPasswordHash);
 
       if (!result.success || !result.user) {
+        registerFailedAttempt(resetRateKey, 5, 15 * 60 * 1000);
+        const targetUser = await dbManager.findUserByUsernameOrEmail(targetIdentifier);
+        const afterCheck = checkRateLimit(resetRateKey, 5, 15 * 60 * 1000);
+        if (!afterCheck.allowed && targetUser) {
+          await dbManager.clearUserResetCode(targetUser.id);
+        }
         return res.status(400).json({ error: result.error || 'Failed to reset password.' });
       }
+
+      clearFailedAttempts(resetRateKey);
 
       const user = result.user;
       const token = generateToken({
@@ -547,7 +657,6 @@ async function startServer() {
         username: user.username,
         email: user.email,
         role: user.role,
-        isStealthAdmin: user.role === 'admin',
       });
 
       res.cookie(COOKIE_NAME, token, COOKIE_OPTIONS);
@@ -567,139 +676,82 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('Reset password error:', err);
-      res.status(500).json({ error: err.message || 'Failed to reset password' });
+      res.status(500).json({ error: 'Failed to reset password' });
     }
   });
 
   // Auth Configuration (Google Client ID & Auth metadata)
   app.get('/api/auth/config', (_req: Request, res: Response) => {
-    const googleClientId =
-      process.env.GOOGLE_CLIENT_ID ||
-      process.env.VITE_GOOGLE_CLIENT_ID ||
-      '326677332678-ul6bsctqil1qos6fgnvph71qbas9u8jl.apps.googleusercontent.com';
     res.json({
-      googleClientId,
+      googleClientId: getConfiguredGoogleClientId(),
     });
   });
 
   // ==========================================
-  // FORGOT PASSWORD & RESET PASSWORD
-  // ==========================================
-  app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
-    try {
-      const { identifier } = req.body;
-      if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
-        return res.status(400).json({ error: 'Please enter your registered email address or username' });
-      }
-
-      const cleanIdentifier = identifier.trim();
-      const user = await dbManager.findUserByUsernameOrEmail(cleanIdentifier);
-      if (!user) {
-        return res.status(404).json({ error: 'No user account found matching this email or username.' });
-      }
-
-      // Generate a 6-digit recovery code
-      const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
-      // Valid for 15 minutes
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-
-      await dbManager.setUserResetCode(user.email, resetCode, expiresAt);
-      await dbManager.logAudit('auth.password_reset_requested', 'User', user.id, { email: user.email, username: user.username });
-
-      console.log(`[PASSWORD RESET] Code for ${user.email} (${user.username}): ${resetCode}`);
-
-      res.json({
-        success: true,
-        message: 'A 6-digit password reset code has been generated.',
-        email: user.email,
-        username: user.username,
-        resetCode,
-      });
-    } catch (err: any) {
-      console.error('Forgot password error:', err);
-      res.status(500).json({ error: err.message || 'Failed to process password reset request' });
-    }
-  });
-
-  app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
-    try {
-      const { email, code, newPassword } = req.body;
-      if (!email || !code || !newPassword) {
-        return res.status(400).json({ error: 'Email, 6-digit code, and new password are required' });
-      }
-
-      if (typeof newPassword !== 'string' || newPassword.length < 6) {
-        return res.status(400).json({ error: 'New password must be at least 6 characters long' });
-      }
-
-      const cleanEmail = email.trim().toLowerCase();
-      const cleanCode = code.trim();
-
-      const newPasswordHash = bcrypt.hashSync(newPassword, 10);
-      const result = await dbManager.resetUserPassword(cleanEmail, cleanCode, newPasswordHash);
-
-      if (!result.success || !result.user) {
-        return res.status(400).json({ error: result.error || 'Failed to reset password. Check your code and try again.' });
-      }
-
-      await dbManager.logAudit('auth.password_reset_completed', 'User', result.user.id, { email: result.user.email });
-
-      res.json({
-        success: true,
-        message: 'Your password has been reset successfully! You can now log in with your new password.',
-      });
-    } catch (err: any) {
-      console.error('Reset password error:', err);
-      res.status(500).json({ error: err.message || 'Failed to reset password' });
-    }
-  });
-
-  // ==========================================
-  // GOOGLE SIGN-IN / SIGN-UP & USERNAME SELECTION
+  // GOOGLE SIGN-IN / SIGN-UP (Cryptographically Verified ID Tokens Only)
   // ==========================================
   app.post('/api/auth/google', async (req: Request, res: Response) => {
     try {
-      const { credential, email: directEmail, name: directName, requestedUsername } = req.body;
-
-      let email = directEmail;
-      let name = directName;
-
-      if (credential && typeof credential === 'string') {
-        try {
-          const parts = credential.split('.');
-          if (parts.length === 3) {
-            const payloadJson = Buffer.from(parts[1], 'base64').toString('utf-8');
-            const googlePayload = JSON.parse(payloadJson);
-            if (googlePayload?.email) {
-              email = googlePayload.email;
-              name = googlePayload.name || googlePayload.given_name;
-            }
-          }
-        } catch (jwtErr) {
-          console.warn('Failed to parse Google credential token:', jwtErr);
-        }
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const googleRateKey = `google_${clientIp}`;
+      const rateStatus = checkRateLimit(googleRateKey, 15, 15 * 60 * 1000);
+      if (!rateStatus.allowed) {
+        return res.status(429).json({ error: 'Too many Google sign-in attempts. Please try again later.' });
       }
 
-      if (!email || typeof email !== 'string' || !email.includes('@')) {
-        return res.status(400).json({ error: 'A valid email is required for Google Sign-In' });
+      const { credential, requestedUsername } = req.body;
+
+      if (!credential || typeof credential !== 'string' || credential.split('.').length !== 3) {
+        registerFailedAttempt(googleRateKey, 15, 15 * 60 * 1000);
+        return res.status(401).json({
+          error: 'A verified Google Sign-In token is required. Direct unverified email login is disabled.',
+        });
       }
 
-      const cleanEmail = email.trim().toLowerCase();
+      // Verify Google ID token signature, expiry, email verification, and audience via Google tokeninfo
+      const verifyResp = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      if (!verifyResp.ok) {
+        registerFailedAttempt(googleRateKey, 15, 15 * 60 * 1000);
+        return res.status(401).json({ error: 'Google ID token verification failed.' });
+      }
+
+      const tokenInfo: any = await verifyResp.json();
+      const expectedAud = getConfiguredGoogleClientId();
+      const isEmailVerified =
+        tokenInfo?.email_verified === true || tokenInfo?.email_verified === 'true';
+      const isNotExpired =
+        !tokenInfo?.exp || Number(tokenInfo.exp) * 1000 > Date.now();
+      const audMatches = Boolean(tokenInfo?.aud && tokenInfo.aud === expectedAud);
+
+      if (!tokenInfo?.email || !isEmailVerified || !isNotExpired || !audMatches) {
+        registerFailedAttempt(googleRateKey, 15, 15 * 60 * 1000);
+        return res.status(401).json({
+          error: 'Invalid or expired Google Sign-In credential.',
+        });
+      }
+
+      clearFailedAttempts(googleRateKey);
+
+      const cleanEmail = String(tokenInfo.email).trim().toLowerCase();
+      const name = String(tokenInfo.name || tokenInfo.given_name || '');
+
       let user = await dbManager.findUserByEmail(cleanEmail);
       let isNewUser = false;
 
       if (!user) {
         isNewUser = true;
-        // Determine unique username
-        let chosenUsername = requestedUsername
-          ? requestedUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '')
-          : '';
+        let chosenUsername =
+          typeof requestedUsername === 'string'
+            ? requestedUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '')
+            : '';
         if (!chosenUsername || chosenUsername.length < 3) {
           const baseName = (name || cleanEmail.split('@')[0])
             .toLowerCase()
             .replace(/[^a-z0-9_]/g, '')
             .slice(0, 15);
-          chosenUsername = baseName.length >= 3 ? baseName : `user_${Math.random().toString(36).substring(2, 7)}`;
+          chosenUsername = baseName.length >= 3 ? baseName : `user_${crypto.randomBytes(3).toString('hex')}`;
         }
 
         let finalUsername = chosenUsername;
@@ -714,15 +766,11 @@ async function startServer() {
         user = await dbManager.createUser(finalUsername, cleanEmail, passwordHash, new Date().toISOString());
       }
 
-      const isOwner =
-        user.email.toLowerCase() === 'jnkpappoe@gmail.com' ||
-        user.role === 'admin';
-
       const token = generateToken({
         userId: user.id,
         username: user.username,
         email: user.email,
-        role: isOwner ? 'admin' : (user.role || 'user'),
+        role: user.role === 'admin' ? 'admin' : 'user',
       });
 
       res.cookie(COOKIE_NAME, token, COOKIE_OPTIONS);
@@ -734,14 +782,14 @@ async function startServer() {
           id: user.id,
           username: user.username,
           email: user.email,
-          role: isOwner ? 'admin' : (user.role || 'user'),
+          role: user.role === 'admin' ? 'admin' : 'user',
           agreedToTermsAt: user.agreedToTermsAt,
           createdAt: user.createdAt,
         },
       });
     } catch (err: any) {
       console.error('Google Auth error:', err);
-      res.status(500).json({ error: err.message || 'Google authentication failed' });
+      res.status(500).json({ error: 'Google authentication failed' });
     }
   });
 
@@ -778,7 +826,10 @@ async function startServer() {
         return res.status(404).json({ error: 'User not found' });
       }
 
-      const hashToStore = pinHash || cleanPin;
+      const hashToStore =
+        typeof pinHash === 'string' && pinHash.trim().length >= 16
+          ? pinHash.trim()
+          : bcrypt.hashSync(cleanPin, 10);
       await dbManager.updateUserOfflinePin(user.id, hashToStore);
 
       // Send confirmation email with the PIN for safe keeping
@@ -802,7 +853,6 @@ async function startServer() {
   // ==========================================
   // PAYSTACK WEBHOOK (VERIFICATION + AUTO-RECONCILIATION)
   // ==========================================
-  // Health check endpoint for webhook testing & configuration
   app.get('/api/paystack/webhook', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'active',
@@ -816,12 +866,21 @@ async function startServer() {
     const signature = req.headers['x-paystack-signature'] as string;
     const rawBody = req.rawBody || JSON.stringify(req.body);
 
-    const isVerified = paystackService.verifyWebhookSignature(rawBody, signature);
-    const isLocalOrTest = !process.env.PAYSTACK_SECRET_KEY || process.env.PAYSTACK_SECRET_KEY === 'sk_test_xxxxxxxx';
+    const hasWebhookSecret = Boolean(
+      process.env.PAYSTACK_WEBHOOK_SECRET?.trim() || paystackService.isKeyConfigured()
+    );
 
-    if (!isVerified && !isLocalOrTest) {
-      console.warn('[PAYSTACK WEBHOOK] Signature verification failed!');
-      return res.status(400).json({ error: 'Invalid Paystack webhook signature' });
+    if (!hasWebhookSecret && process.env.NODE_ENV === 'production') {
+      console.warn('[PAYSTACK WEBHOOK] Webhook secret is not configured in production!');
+      return res.status(503).json({ error: 'Paystack webhook verification secret is not configured.' });
+    }
+
+    if (hasWebhookSecret) {
+      const isVerified = paystackService.verifyWebhookSignature(rawBody, signature);
+      if (!isVerified) {
+        console.warn('[PAYSTACK WEBHOOK] Signature verification failed!');
+        return res.status(400).json({ error: 'Invalid Paystack webhook signature' });
+      }
     }
 
     const event = req.body;
@@ -829,54 +888,41 @@ async function startServer() {
 
     try {
       if (event?.event === 'charge.success' && event?.data) {
-        // Direct checkout deposit payment confirmed!
-        const reference = event.data.reference;
+        const reference = typeof event.data.reference === 'string' ? event.data.reference : '';
         const amountInUnits = Number(((event.data.amount || 0) / 100).toFixed(2));
         const currency = event.data.currency || 'GHS';
         const metadata = event.data.metadata || {};
 
+        if (!reference || !Number.isFinite(amountInUnits) || amountInUnits <= 0) {
+          return res.status(400).json({ error: 'Invalid charge payload' });
+        }
+
         let transfer = await dbManager.getTransferByReference(reference);
 
         if (!transfer && metadata.goalId) {
-          transfer = await dbManager.createTransfer({
-            profileId: metadata.profileId || 'default',
-            goalId: metadata.goalId,
-            amount: amountInUnits,
-            currency,
-            direction: 'deposit',
-            paystackReference: reference,
-            status: 'pending',
-            gatewayResponse: event.data.gateway_response || 'Paystack card/MoMo payment received',
-          });
+          const targetGoal = await dbManager.getGoal(String(metadata.goalId));
+          if (targetGoal && (!metadata.profileId || targetGoal.profileId === metadata.profileId)) {
+            transfer = await dbManager.createTransfer({
+              profileId: targetGoal.profileId,
+              goalId: targetGoal.id,
+              amount: amountInUnits,
+              currency,
+              direction: 'deposit',
+              paystackReference: reference,
+              status: 'pending',
+              gatewayResponse: event.data.gateway_response || 'Paystack card/MoMo payment received',
+            });
+          }
         }
 
-        if (transfer) {
+        // updateTransferStatus atomically credits goal.current and creates the ledger transaction once on pending -> success
+        if (transfer && amountInUnits + 0.01 >= Number(transfer.amount || 0)) {
           await dbManager.updateTransferStatus(
             reference,
             'success',
             event.data,
             event.data.gateway_response || 'Paystack card/MoMo payment confirmed'
           );
-
-          // Credit savings goal and ledger if attached
-          if (transfer.goalId) {
-            const goal = await dbManager.getGoal(transfer.goalId);
-            if (goal) {
-              const newCurrent = Number(((goal.current || 0) + transfer.amount).toFixed(2));
-              await dbManager.updateGoal(goal.id, { current: newCurrent, status: 'active' });
-
-              await dbManager.createTransaction({
-                profileId: goal.profileId,
-                type: 'expense',
-                amount: transfer.amount,
-                currency: transfer.currency || goal.currency || 'GHS',
-                category: 'Savings & Investments',
-                date: new Date().toISOString().split('T')[0],
-                note: `Paystack Deposit to Goal: ${goal.name} (Ref: ${reference})`,
-                recurring: 'none',
-              });
-            }
-          }
         }
 
         await dbManager.logAudit('paystack.charge_success', 'Paystack', reference, {
@@ -916,26 +962,28 @@ async function startServer() {
   // PROFILES ROUTES
   // ==========================================
 
-  app.get('/api/profiles', optionalAuthMiddleware, async (req: any, res: Response) => {
-    const profiles = await dbManager.getProfiles(req.user?.userId);
+  app.get('/api/profiles', authMiddleware, async (req: any, res: Response) => {
+    const profiles = await dbManager.getProfiles(req.user.userId);
     res.json(profiles);
   });
 
-  app.post('/api/profiles', optionalAuthMiddleware, async (req: any, res: Response) => {
+  app.post('/api/profiles', authMiddleware, async (req: any, res: Response) => {
     const { name, color, displayCurrency, type, isLocked, pin } = req.body;
-    if (!name || name.trim() === '') return res.status(400).json({ error: 'Profile name is required' });
-    if (isLocked && (!pin || pin.trim().length < 4)) {
+    if (!name || typeof name !== 'string' || name.trim() === '') {
+      return res.status(400).json({ error: 'Profile name is required' });
+    }
+    if (isLocked && (!pin || typeof pin !== 'string' || pin.trim().length < 4)) {
       return res.status(400).json({ error: 'PIN must be at least 4 digits to lock this profile' });
     }
     try {
       const profile = await dbManager.createProfile(
         name.trim(),
-        color || '#1A1A1A',
-        displayCurrency || 'GHS',
-        type || 'personal',
+        typeof color === 'string' && color.trim() ? color.trim() : '#1A1A1A',
+        typeof displayCurrency === 'string' && displayCurrency.trim() ? displayCurrency.trim() : 'GHS',
+        typeof type === 'string' && type.trim() ? type.trim() : 'personal',
         Boolean(isLocked),
-        pin,
-        req.user?.userId
+        typeof pin === 'string' ? pin : undefined,
+        req.user.userId
       );
       res.status(201).json(profile);
     } catch (err: any) {
@@ -943,9 +991,37 @@ async function startServer() {
     }
   });
 
-  app.patch('/api/profiles/:id', async (req: Request, res: Response) => {
+  app.patch('/api/profiles/:id', authMiddleware, async (req: any, res: Response) => {
     try {
-      const profile = await dbManager.updateProfileWithLock(req.params.id, req.body);
+      const { profile: authorized, forbidden } = await resolveAuthorizedProfile(req.params.id, req.user);
+      if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+      if (!authorized) return res.status(404).json({ error: 'Profile not found' });
+
+      const {
+        name,
+        color,
+        displayCurrency,
+        type,
+        exchangeRates,
+        isLocked,
+        pin,
+        newPin,
+        currentPin,
+        autoMonthlyReset,
+      } = req.body;
+
+      const profile = await dbManager.updateProfileWithLock(authorized.id, {
+        ...(typeof name === 'string' ? { name: name.trim() } : {}),
+        ...(typeof color === 'string' ? { color } : {}),
+        ...(typeof displayCurrency === 'string' ? { displayCurrency } : {}),
+        ...(typeof type === 'string' ? { type } : {}),
+        ...(exchangeRates && typeof exchangeRates === 'object' ? { exchangeRates } : {}),
+        ...(typeof isLocked === 'boolean' ? { isLocked } : {}),
+        ...(typeof pin === 'string' ? { pin } : {}),
+        ...(typeof newPin === 'string' ? { newPin } : {}),
+        ...(typeof currentPin === 'string' ? { currentPin } : {}),
+        ...(typeof autoMonthlyReset === 'boolean' ? { autoMonthlyReset } : {}),
+      });
       if (!profile) return res.status(404).json({ error: 'Profile not found' });
       res.json(profile);
     } catch (err: any) {
@@ -953,21 +1029,23 @@ async function startServer() {
     }
   });
 
-  app.post('/api/profiles/:id/reset-balance', async (req: Request, res: Response) => {
+  app.post('/api/profiles/:id/reset-balance', authMiddleware, async (req: any, res: Response) => {
     try {
-      const profile = await dbManager.getProfile(req.params.id);
+      const { profile, forbidden } = await resolveAuthorizedProfile(req.params.id, req.user);
+      if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
       if (!profile) return res.status(404).json({ error: 'Profile not found' });
-      
+
       const now = new Date().toISOString();
-      const updated = await dbManager.updateProfileWithLock(req.params.id, {
+      const updated = await dbManager.updateProfileWithLock(profile.id, {
         balanceResetAt: now,
       });
 
       await dbManager.logAudit(
         'profile.balance_reset',
         'profile',
-        req.params.id,
+        profile.id,
         {
+          userId: req.user.userId,
           details: 'Active net balance reset to zero. Historical transactions archived to Monthly History. (Savings vaults and debts preserved untouched).',
         }
       );
@@ -982,25 +1060,46 @@ async function startServer() {
     }
   });
 
-  app.post('/api/profiles/:id/verify-pin', async (req: Request, res: Response) => {
+  app.post('/api/profiles/:id/verify-pin', authMiddleware, async (req: any, res: Response) => {
     try {
+      const { profile, forbidden } = await resolveAuthorizedProfile(req.params.id, req.user);
+      if (forbidden) return res.status(403).json({ success: false, error: 'Access denied to this profile' });
+      if (!profile) return res.status(404).json({ success: false, error: 'Profile not found' });
+
+      const rateKey = `profpin_${req.user.userId}_${profile.id}`;
+      const rateStatus = checkRateLimit(rateKey, 5, 15 * 60 * 1000);
+      if (!rateStatus.allowed) {
+        return res.status(429).json({ success: false, error: 'Too many incorrect PIN attempts. Try again later.' });
+      }
+
       const { pin } = req.body;
-      if (!pin) {
+      if (!pin || typeof pin !== 'string') {
         return res.status(400).json({ success: false, error: 'PIN is required' });
       }
-      const isValid = await dbManager.verifyProfilePin(req.params.id, pin);
+      const isValid = await dbManager.verifyProfilePin(profile.id, pin);
       if (!isValid) {
+        registerFailedAttempt(rateKey, 5, 15 * 60 * 1000);
         return res.status(401).json({ success: false, error: 'Incorrect profile PIN' });
       }
+      clearFailedAttempts(rateKey);
       res.json({ success: true, message: 'Profile unlocked successfully' });
     } catch (err: any) {
       res.status(400).json({ success: false, error: err.message || 'Verification failed' });
     }
   });
 
-  app.delete('/api/profiles/:id', async (req: Request, res: Response) => {
+  app.delete('/api/profiles/:id', authMiddleware, async (req: any, res: Response) => {
     try {
-      await dbManager.deleteProfile(req.params.id);
+      const { profile, forbidden } = await resolveAuthorizedProfile(req.params.id, req.user);
+      if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+      if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
+      const userProfiles = await dbManager.getProfiles(req.user.userId);
+      if (userProfiles.length <= 1) {
+        return res.status(400).json({ error: 'Cannot delete your last remaining profile' });
+      }
+
+      await dbManager.deleteProfile(profile.id);
       res.json({ success: true });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -1011,11 +1110,12 @@ async function startServer() {
   // TRANSACTIONS ROUTES
   // ==========================================
 
-  app.get('/api/transactions', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    if (!profileId) return res.json([]);
-    let transactions = await dbManager.getTransactions(profileId);
+  app.get('/api/transactions', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json([]);
+
+    let transactions = await dbManager.getTransactions(profile.id);
 
     const { type, category, search, from, to } = req.query;
     if (type) {
@@ -1040,37 +1140,48 @@ async function startServer() {
     res.json(transactions);
   });
 
-  app.post('/api/transactions', async (req: Request, res: Response) => {
+  app.post('/api/transactions', authMiddleware, async (req: any, res: Response) => {
     const { profileId, type, amount, currency, category, date, note, recurring } = req.body;
-    if (!profileId || !type || !amount || !currency || !category) {
+    if (!profileId || !type || amount === undefined || !currency || !category) {
       return res.status(400).json({ error: 'Missing required transaction fields' });
     }
+    if (type !== 'income' && type !== 'expense') {
+      return res.status(400).json({ error: 'Transaction type must be income or expense' });
+    }
     const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ error: 'Transaction amount must be a positive number' });
+    }
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
     const tx = await dbManager.createTransaction({
-      profileId,
+      profileId: profile.id,
       type,
       amount: numAmount,
-      currency,
-      category,
-      date: date || new Date().toISOString().split('T')[0],
-      note: note || '',
-      recurring: recurring || 'none',
+      currency: String(currency),
+      category: String(category),
+      date: typeof date === 'string' && date ? date : new Date().toISOString().split('T')[0],
+      note: typeof note === 'string' ? note : '',
+      recurring: typeof recurring === 'string' ? (recurring as any) : 'none',
     });
 
     // Check if an expense causes a budget to breach 100% + 5% (105% hard stop)
     let budgetExceededAlert = null;
     if (type === 'expense') {
       try {
-        const budgets = await dbManager.getBudgets(profileId);
+        const budgets = await dbManager.getBudgets(profile.id);
         const matchedBudget = budgets.find(
-          (b) => b.category.toLowerCase().trim() === category.toLowerCase().trim()
+          (b) => b.category.toLowerCase().trim() === String(category).toLowerCase().trim()
         );
         if (matchedBudget && matchedBudget.limit > 0) {
           const now = new Date();
           const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-          const allTxs = await dbManager.getTransactions(profileId);
+          const allTxs = await dbManager.getTransactions(profile.id);
           const totalCategoryExpenses = allTxs
-            .filter((t) => t.type === 'expense' && t.date.startsWith(currentYearMonth) && t.category.toLowerCase().trim() === category.toLowerCase().trim())
+            .filter((t) => t.type === 'expense' && t.date.startsWith(currentYearMonth) && t.category.toLowerCase().trim() === String(category).toLowerCase().trim())
             .reduce((sum, t) => sum + t.amount, 0);
 
           const maxCap = matchedBudget.limit * 1.05; // 105% cap
@@ -1094,8 +1205,30 @@ async function startServer() {
     res.status(201).json({ ...tx, budgetExceededAlert });
   });
 
-  app.patch('/api/transactions/:id', async (req: Request, res: Response) => {
-    const updated = await dbManager.updateTransaction(req.params.id, req.body);
+  app.patch('/api/transactions/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getTransaction(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Transaction not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this transaction' });
+
+    const { type, amount, currency, category, date, note, recurring } = req.body;
+    const safeUpdates: Record<string, any> = {};
+    if (type === 'income' || type === 'expense') safeUpdates.type = type;
+    if (amount !== undefined) {
+      const numAmount = Number(amount);
+      if (!Number.isFinite(numAmount) || numAmount <= 0) {
+        return res.status(400).json({ error: 'Amount must be a positive number' });
+      }
+      safeUpdates.amount = numAmount;
+    }
+    if (typeof currency === 'string') safeUpdates.currency = currency;
+    if (typeof category === 'string' && category.trim()) safeUpdates.category = category.trim();
+    if (typeof date === 'string' && date.trim()) safeUpdates.date = date.trim();
+    if (typeof note === 'string') safeUpdates.note = note;
+    if (typeof recurring === 'string') safeUpdates.recurring = recurring;
+
+    const updated = await dbManager.updateTransaction(existing.id, safeUpdates);
     if (!updated) return res.status(404).json({ error: 'Transaction not found' });
 
     let budgetExceededAlert = null;
@@ -1134,46 +1267,59 @@ async function startServer() {
     res.json({ ...updated, budgetExceededAlert });
   });
 
-  app.delete('/api/transactions/:id', async (req: Request, res: Response) => {
-    const success = await dbManager.deleteTransaction(req.params.id);
+  app.delete('/api/transactions/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getTransaction(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Transaction not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this transaction' });
+
+    const success = await dbManager.deleteTransaction(existing.id);
     if (!success) return res.status(404).json({ error: 'Transaction not found' });
     res.json({ success: true });
   });
 
-  app.get('/api/transactions/export', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    const transactions = await dbManager.getTransactions(profileId);
+  app.get('/api/transactions/export', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
+    const transactions = await dbManager.getTransactions(profile.id);
 
     // CSV Header
     let csv = 'ID,Date,Type,Category,Amount,Currency,Note,Recurring,CreatedAt\n';
     transactions.forEach((t) => {
       const row = [
-        t.id,
-        t.date,
-        t.type,
-        `"${(t.category || '').replace(/"/g, '""')}"`,
+        sanitizeCsvCell(t.id),
+        sanitizeCsvCell(t.date),
+        sanitizeCsvCell(t.type),
+        sanitizeCsvCell(t.category || ''),
         t.amount,
-        t.currency,
-        `"${(t.note || '').replace(/"/g, '""')}"`,
-        t.recurring,
-        t.createdAt,
+        sanitizeCsvCell(t.currency),
+        sanitizeCsvCell(t.note || ''),
+        sanitizeCsvCell(t.recurring),
+        sanitizeCsvCell(t.createdAt),
       ].join(',');
       csv += `${row}\n`;
     });
 
+    const safeFileId = profile.id.replace(/[^a-zA-Z0-9_-]/g, '');
     res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="ledger_transactions_${profileId}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="ledger_transactions_${safeFileId}.csv"`);
     res.send(csv);
   });
 
-  app.post('/api/transactions/import', async (req: Request, res: Response) => {
+  app.post('/api/transactions/import', authMiddleware, async (req: any, res: Response) => {
     const { profileId, csvData } = req.body;
-    if (!profileId || !csvData) {
+    if (!profileId || typeof csvData !== 'string' || !csvData.trim()) {
       return res.status(400).json({ error: 'profileId and csvData are required' });
     }
 
-    const lines = (csvData as string).trim().split('\n');
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
+    const lines = csvData.trim().split('\n');
     if (lines.length < 2) {
       return res.status(400).json({ error: 'CSV data is empty or invalid' });
     }
@@ -1191,9 +1337,9 @@ async function startServer() {
         const currency = parts[5]?.replace(/"/g, '').trim() || 'GHS';
         const note = parts[6]?.replace(/"/g, '').trim() || '';
 
-        if (amount > 0) {
+        if (Number.isFinite(amount) && amount > 0) {
           await dbManager.createTransaction({
-            profileId,
+            profileId: profile.id,
             date,
             type,
             category,
@@ -1214,15 +1360,16 @@ async function startServer() {
   // BUDGETS ROUTES
   // ==========================================
 
-  app.get('/api/budgets', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    if (!profileId) return res.json([]);
-    const budgets = await dbManager.getBudgets(profileId);
+  app.get('/api/budgets', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json([]);
+
+    const budgets = await dbManager.getBudgets(profile.id);
 
     const now = new Date();
     const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const allTxs = await dbManager.getTransactions(profileId);
+    const allTxs = await dbManager.getTransactions(profile.id);
     const txs = allTxs.filter((t) => t.type === 'expense' && t.date.startsWith(currentYearMonth));
 
     const budgetsWithSpent = budgets.map((b) => {
@@ -1232,7 +1379,6 @@ async function startServer() {
 
       const maxLimit = b.limit * 1.05; // 100% + 5%
       const isExceeded = b.limit > 0 && rawSpent >= maxLimit;
-      // When exceeded, freeze spent at 105% (further expenditures are NOT calculated into the budget)
       const cappedSpent = isExceeded ? Number(maxLimit.toFixed(2)) : Number(rawSpent.toFixed(2));
       const percentage = b.limit > 0 ? (isExceeded ? 105 : Math.round((rawSpent / b.limit) * 100)) : 0;
       const remaining = isExceeded ? 0 : Math.max(0, Number((b.limit - rawSpent).toFixed(2)));
@@ -1252,22 +1398,33 @@ async function startServer() {
     res.json(budgetsWithSpent);
   });
 
-  app.post('/api/budgets', async (req: Request, res: Response) => {
+  app.post('/api/budgets', authMiddleware, async (req: any, res: Response) => {
     const { profileId, category, limit, currency } = req.body;
-    if (!profileId || !category || !limit) {
-      return res.status(400).json({ error: 'Missing required budget fields' });
+    const numLimit = Number(limit);
+    if (!profileId || typeof category !== 'string' || !category.trim() || !Number.isFinite(numLimit) || numLimit <= 0) {
+      return res.status(400).json({ error: 'Valid profileId, category, and positive limit are required' });
     }
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
     const budget = await dbManager.upsertBudget({
-      profileId,
-      category,
-      limit: Number(limit),
-      currency: currency || 'GHS',
+      profileId: profile.id,
+      category: category.trim(),
+      limit: numLimit,
+      currency: typeof currency === 'string' && currency ? currency : 'GHS',
     });
     res.status(201).json(budget);
   });
 
-  app.delete('/api/budgets/:id', async (req: Request, res: Response) => {
-    await dbManager.deleteBudget(req.params.id);
+  app.delete('/api/budgets/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getBudget(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Budget not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this budget' });
+
+    await dbManager.deleteBudget(existing.id);
     res.json({ success: true });
   });
 
@@ -1275,15 +1432,15 @@ async function startServer() {
   // SAVINGS GOALS & PAYSTACK REAL MONEY FUNDING
   // ==========================================
 
-  app.get('/api/goals', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    if (!profileId) return res.json([]);
-    const goals = await dbManager.getGoals(profileId);
+  app.get('/api/goals', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json([]);
+    const goals = await dbManager.getGoals(profile.id);
     res.json(goals);
   });
 
-  app.post('/api/goals', async (req: Request, res: Response) => {
+  app.post('/api/goals', authMiddleware, async (req: any, res: Response) => {
     const {
       profileId,
       name,
@@ -1297,16 +1454,25 @@ async function startServer() {
       isLocked,
       lockPeriodDays,
     } = req.body;
-    if (!profileId || !name || !target) {
-      return res.status(400).json({ error: 'Missing required goal fields' });
+    const numTarget = Number(target);
+    if (!profileId || typeof name !== 'string' || !name.trim() || !Number.isFinite(numTarget) || numTarget <= 0) {
+      return res.status(400).json({ error: 'Valid profileId, name, and positive target are required' });
     }
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
+    const isRealPaystackVault = paystackDestination?.type === 'paystack_recipient';
+    const initialCurrent = isRealPaystackVault ? 0 : Math.max(0, Number(current || 0) || 0);
+
     const goal = await dbManager.createGoal({
-      profileId,
-      name,
-      target: Number(target),
-      currency: currency || 'GHS',
+      profileId: profile.id,
+      name: name.trim(),
+      target: numTarget,
+      currency: typeof currency === 'string' && currency ? currency : 'GHS',
       deadline,
-      current: Number(current || 0),
+      current: initialCurrent,
       vaultType: vaultType || 'locked_savings',
       interestRateApr: interestRateApr !== undefined ? Number(interestRateApr) : 6.5,
       isLocked: isLocked !== undefined ? Boolean(isLocked) : true,
@@ -1316,25 +1482,70 @@ async function startServer() {
     res.status(201).json(goal);
   });
 
-  app.patch('/api/goals/:id', async (req: Request, res: Response) => {
-    const updated = await dbManager.updateGoal(req.params.id, req.body);
+  app.patch('/api/goals/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getGoal(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Goal not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this savings vault' });
+
+    // Whitelist mutable metadata fields; never allow direct balance (`current`) tampering
+    const {
+      name,
+      target,
+      currency,
+      deadline,
+      vaultType,
+      paystackDestination,
+      isLocked,
+      lockPeriodDays,
+    } = req.body;
+
+    const safeUpdates: Record<string, any> = {};
+    if (typeof name === 'string' && name.trim()) safeUpdates.name = name.trim();
+    if (target !== undefined) {
+      const numTarget = Number(target);
+      if (!Number.isFinite(numTarget) || numTarget <= 0) {
+        return res.status(400).json({ error: 'Target must be a positive number' });
+      }
+      safeUpdates.target = numTarget;
+    }
+    if (typeof currency === 'string' && currency) safeUpdates.currency = currency;
+    if (deadline !== undefined) safeUpdates.deadline = deadline;
+    if (typeof vaultType === 'string') safeUpdates.vaultType = vaultType;
+    if (paystackDestination && typeof paystackDestination === 'object') {
+      safeUpdates.paystackDestination = paystackDestination;
+    }
+    if (typeof isLocked === 'boolean') safeUpdates.isLocked = isLocked;
+    if (lockPeriodDays !== undefined) safeUpdates.lockPeriodDays = Number(lockPeriodDays);
+
+    const updated = await dbManager.updateGoal(existing.id, safeUpdates);
     if (!updated) return res.status(404).json({ error: 'Goal not found' });
     res.json(updated);
   });
 
-  app.delete('/api/goals/:id', async (req: Request, res: Response) => {
-    await dbManager.deleteGoal(req.params.id);
+  app.delete('/api/goals/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getGoal(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Goal not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this savings vault' });
+
+    await dbManager.deleteGoal(existing.id);
     res.json({ success: true });
   });
 
   // REAL MONEY GOAL FUNDING VIA PAYSTACK
-  app.post('/api/goals/:id/fund', optionalAuthMiddleware, async (req: Request, res: Response) => {
+  app.post('/api/goals/:id/fund', authMiddleware, async (req: any, res: Response) => {
     const { amount, currency } = req.body;
     const goal = await dbManager.getGoal(req.params.id);
     if (!goal) return res.status(404).json({ error: 'Goal not found' });
 
+    const { profile, forbidden } = await resolveAuthorizedProfile(goal.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this savings vault' });
+
     const fundAmount = Number(amount);
-    if (!fundAmount || fundAmount <= 0) {
+    if (!Number.isFinite(fundAmount) || fundAmount <= 0) {
       return res.status(400).json({ error: 'A valid funding amount is required' });
     }
 
@@ -1390,8 +1601,14 @@ async function startServer() {
     }
   });
 
-  app.get('/api/goals/:id/transfers', async (req: Request, res: Response) => {
-    const transfers = await dbManager.getTransfers(req.params.id);
+  app.get('/api/goals/:id/transfers', authMiddleware, async (req: any, res: Response) => {
+    const goal = await dbManager.getGoal(req.params.id);
+    if (!goal) return res.status(404).json({ error: 'Goal not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(goal.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this savings vault' });
+
+    const transfers = await dbManager.getTransfers(goal.id);
     res.json(transfers);
   });
 
@@ -1403,6 +1620,12 @@ async function startServer() {
     try {
       const goal = await dbManager.getGoal(req.params.id);
       if (!goal) return res.status(404).json({ error: 'Savings Vault not found' });
+
+      const { profile, forbidden } = await resolveAuthorizedProfile(goal.profileId, req.user);
+      if (forbidden || !profile) {
+        return res.status(403).json({ error: 'Access denied to withdraw from this savings vault' });
+      }
+
       if ((goal.current || 0) <= 0) {
         return res.status(400).json({ error: 'Cannot withdraw from an empty savings vault' });
       }
@@ -1636,48 +1859,94 @@ async function startServer() {
   // DEBTS ROUTES
   // ==========================================
 
-  app.get('/api/debts', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    if (!profileId) return res.json([]);
-    const debts = await dbManager.getDebts(profileId);
+  app.get('/api/debts', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json([]);
+    const debts = await dbManager.getDebts(profile.id);
     res.json(debts);
   });
 
-  app.post('/api/debts', async (req: Request, res: Response) => {
+  app.post('/api/debts', authMiddleware, async (req: any, res: Response) => {
     const { profileId, direction, person, amount, currency, dueDate, note, paid } = req.body;
-    if (!profileId || !direction || !person || !amount) {
-      return res.status(400).json({ error: 'Missing required debt fields' });
+    const numAmount = Number(amount);
+    if (
+      !profileId ||
+      (direction !== 'i_owe' && direction !== 'owed_to_me') ||
+      typeof person !== 'string' ||
+      !person.trim() ||
+      !Number.isFinite(numAmount) ||
+      numAmount <= 0
+    ) {
+      return res.status(400).json({ error: 'Valid debt fields are required' });
     }
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.status(404).json({ error: 'Profile not found' });
+
     const debt = await dbManager.createDebt({
-      profileId,
+      profileId: profile.id,
       direction,
-      person,
-      amount: Number(amount),
-      currency: currency || 'GHS',
+      person: person.trim(),
+      amount: numAmount,
+      currency: typeof currency === 'string' && currency ? currency : 'GHS',
       dueDate,
-      note: note || '',
-      paid: Number(paid || 0),
+      note: typeof note === 'string' ? note : '',
+      paid: Math.max(0, Math.min(numAmount, Number(paid || 0) || 0)),
     });
     res.status(201).json(debt);
   });
 
-  app.patch('/api/debts/:id', async (req: Request, res: Response) => {
-    const updated = await dbManager.updateDebt(req.params.id, req.body);
+  app.patch('/api/debts/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getDebt(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Debt record not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this debt record' });
+
+    const { direction, person, amount, currency, dueDate, note, paid } = req.body;
+    const safeUpdates: Record<string, any> = {};
+    if (direction === 'i_owe' || direction === 'owed_to_me') safeUpdates.direction = direction;
+    if (typeof person === 'string' && person.trim()) safeUpdates.person = person.trim();
+    if (amount !== undefined) {
+      const numAmount = Number(amount);
+      if (!Number.isFinite(numAmount) || numAmount <= 0) {
+        return res.status(400).json({ error: 'Amount must be a positive number' });
+      }
+      safeUpdates.amount = numAmount;
+    }
+    if (typeof currency === 'string' && currency) safeUpdates.currency = currency;
+    if (dueDate !== undefined) safeUpdates.dueDate = dueDate;
+    if (typeof note === 'string') safeUpdates.note = note;
+    if (paid !== undefined) {
+      const numPaid = Number(paid);
+      if (!Number.isFinite(numPaid) || numPaid < 0) {
+        return res.status(400).json({ error: 'Paid amount cannot be negative' });
+      }
+      safeUpdates.paid = numPaid;
+    }
+
+    const updated = await dbManager.updateDebt(existing.id, safeUpdates);
     if (!updated) return res.status(404).json({ error: 'Debt record not found' });
     res.json(updated);
   });
 
-  app.post('/api/debts/:id/payment', async (req: Request, res: Response) => {
+  app.post('/api/debts/:id/payment', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getDebt(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Debt record not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this debt record' });
+
     const { amount } = req.body;
     const paymentAmount = Number(amount);
-    if (!paymentAmount || paymentAmount <= 0) {
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
       return res.status(400).json({ error: 'Valid payment amount is required' });
     }
-    const debt = await dbManager.recordDebtPayment(req.params.id, paymentAmount);
+    const debt = await dbManager.recordDebtPayment(existing.id, paymentAmount);
     if (!debt) return res.status(404).json({ error: 'Debt record not found' });
 
-    // Also record a corresponding transaction in the ledger
     const isIOwe = debt.direction === 'i_owe';
     await dbManager.createTransaction({
       profileId: debt.profileId,
@@ -1693,8 +1962,14 @@ async function startServer() {
     res.json({ success: true, debt });
   });
 
-  app.delete('/api/debts/:id', async (req: Request, res: Response) => {
-    await dbManager.deleteDebt(req.params.id);
+  app.delete('/api/debts/:id', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getDebt(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Debt record not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this debt record' });
+
+    await dbManager.deleteDebt(existing.id);
     res.json({ success: true });
   });
 
@@ -1702,15 +1977,14 @@ async function startServer() {
   // REPORTS & ANALYTICS
   // ==========================================
 
-  app.get('/api/reports/summary', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    const profile = (await dbManager.getProfile(profileId)) || profiles[0];
+  app.get('/api/reports/summary', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
     if (!profile) return res.json({});
 
-    const txs = await dbManager.getTransactions(profileId);
-    const goals = await dbManager.getGoals(profileId);
-    const debts = await dbManager.getDebts(profileId);
+    const txs = await dbManager.getTransactions(profile.id);
+    const goals = await dbManager.getGoals(profile.id);
+    const debts = await dbManager.getDebts(profile.id);
 
     const now = new Date();
     const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1739,7 +2013,6 @@ async function startServer() {
         if (isThisMonth) monthExpense += converted;
       }
 
-      // Check if transaction counts towards active period cycle
       let inCycle = false;
       if (resetTimestamp) {
         const txTime = new Date(t.date).getTime();
@@ -1759,8 +2032,7 @@ async function startServer() {
     const allTimeNetBalance = totalIncome - totalExpense;
     const cycleNet = cycleIncome - cycleExpense;
     const monthNet = monthIncome - monthExpense;
-    
-    // Active net balance shown on overview: cycleNet if monthly rollover/reset is active, else allTimeNetBalance
+
     const activeNetBalance = isAutoMonthly || resetTimestamp ? cycleNet : allTimeNetBalance;
     const savingsRate = monthIncome > 0 ? Math.max(0, Math.round(((monthIncome - monthExpense) / monthIncome) * 100)) : 0;
 
@@ -1798,18 +2070,16 @@ async function startServer() {
     });
   });
 
-  app.get('/api/reports/monthly-history', async (req: Request, res: Response) => {
+  app.get('/api/reports/monthly-history', authMiddleware, async (req: any, res: Response) => {
     try {
-      const profiles = await dbManager.getProfiles();
-      const profileId = (req.query.profileId as string) || profiles[0]?.id;
-      const profile = (await dbManager.getProfile(profileId)) || profiles[0];
+      const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+      if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
       if (!profile) return res.json({ months: [] });
 
-      const txs = await dbManager.getTransactions(profileId);
+      const txs = await dbManager.getTransactions(profile.id);
       const now = new Date();
       const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-      // Group transactions by YYYY-MM
       const monthlyGroups: Record<string, {
         income: number;
         expense: number;
@@ -1817,7 +2087,6 @@ async function startServer() {
         categoryTotals: Record<string, number>;
       }> = {};
 
-      // Always initialize the current month so it exists in history
       monthlyGroups[currentYearMonth] = {
         income: 0,
         expense: 0,
@@ -1826,7 +2095,7 @@ async function startServer() {
       };
 
       txs.forEach((t) => {
-        const ym = t.date.slice(0, 7); // e.g. "2026-09"
+        const ym = t.date.slice(0, 7);
         if (!monthlyGroups[ym]) {
           monthlyGroups[ym] = {
             income: 0,
@@ -1847,9 +2116,7 @@ async function startServer() {
         }
       });
 
-      // Sort yearMonth keys descending (newest month first)
       const sortedMonths = Object.keys(monthlyGroups).sort((a, b) => b.localeCompare(a));
-
       const monthFormatter = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 
       const records = sortedMonths.map((ym) => {
@@ -1863,10 +2130,8 @@ async function startServer() {
         const net = Math.round((income - expense) * 100) / 100;
         const savingsRate = income > 0 ? Math.max(0, Math.round(((income - expense) / income) * 100)) : 0;
 
-        // Sort transactions descending by date
         const sortedTxs = [...group.transactions].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-        // Category breakdown
         const totalExp = expense > 0 ? expense : 1;
         const categoryBreakdown = Object.entries(group.categoryTotals).map(([cat, amt]) => ({
           category: cat,
@@ -1897,14 +2162,15 @@ async function startServer() {
     }
   });
 
-  app.get('/api/reports/category-breakdown', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    const profile = (await dbManager.getProfile(profileId)) || profiles[0];
+  app.get('/api/reports/category-breakdown', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json({ currency: 'GHS', total: 0, breakdown: [] });
+
     const type = (req.query.type as string) || 'expense';
     const month = req.query.month as string;
 
-    const allTxs = await dbManager.getTransactions(profileId);
+    const allTxs = await dbManager.getTransactions(profile.id);
     let txs = allTxs.filter((t) => t.type === type);
     if (month) {
       txs = txs.filter((t) => t.date.startsWith(month));
@@ -1928,11 +2194,12 @@ async function startServer() {
     res.json({ currency: profile.displayCurrency, total: Math.round(total * 100) / 100, breakdown });
   });
 
-  app.get('/api/reports/trend', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    const profile = (await dbManager.getProfile(profileId)) || profiles[0];
-    const numMonths = parseInt(req.query.months as string) || 6;
+  app.get('/api/reports/trend', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+    if (!profile) return res.json({ currency: 'GHS', trend: [] });
+
+    const numMonths = Math.min(24, Math.max(1, parseInt(req.query.months as string, 10) || 6));
 
     const months: string[] = [];
     const now = new Date();
@@ -1942,7 +2209,7 @@ async function startServer() {
       months.push(mStr);
     }
 
-    const txs = await dbManager.getTransactions(profileId);
+    const txs = await dbManager.getTransactions(profile.id);
     const trend = months.map((month) => {
       const monthTxs = txs.filter((t) => t.date.startsWith(month));
       let income = 0;
@@ -1970,60 +2237,85 @@ async function startServer() {
   // PAYSTACK DIRECT INTEGRATION HELPERS
   // ==========================================
 
-  app.get('/api/paystack/banks', async (req: Request, res: Response) => {
+  app.get('/api/paystack/banks', authMiddleware, async (req: Request, res: Response) => {
     const country = (req.query.country as string) || 'ghana';
     const banks = await paystackService.getBanks(country);
     res.json(banks);
   });
 
-  app.post('/api/paystack/resolve-account', optionalAuthMiddleware, async (req: Request, res: Response) => {
+  app.post('/api/paystack/resolve-account', authMiddleware, async (req: Request, res: Response) => {
     const { accountNumber, bankCode } = req.body;
     if (!accountNumber || !bankCode) {
       return res.status(400).json({ error: 'accountNumber and bankCode are required' });
     }
     try {
-      const resolved = await paystackService.resolveAccount(accountNumber, bankCode);
+      const resolved = await paystackService.resolveAccount(String(accountNumber), String(bankCode));
       res.json(resolved);
     } catch (err: any) {
       res.status(422).json({ error: err.message || 'Could not resolve account name' });
     }
   });
 
-  app.post('/api/paystack/recipient', optionalAuthMiddleware, async (req: Request, res: Response) => {
+  app.post('/api/paystack/recipient', authMiddleware, async (req: Request, res: Response) => {
     const { name, accountNumber, bankCode, currency } = req.body;
     if (!name || !accountNumber || !bankCode) {
       return res.status(400).json({ error: 'Recipient name, account number, and bank code are required' });
     }
     const result = await paystackService.createTransferRecipient({
-      name,
-      accountNumber,
-      bankCode,
-      currency: currency || 'GHS',
+      name: String(name),
+      accountNumber: String(accountNumber),
+      bankCode: String(bankCode),
+      currency: typeof currency === 'string' && currency ? currency : 'GHS',
     });
     res.json(result);
   });
 
-  app.get('/api/paystack/verify/:reference', optionalAuthMiddleware, async (req: Request, res: Response) => {
+  app.get('/api/paystack/verify/:reference', authMiddleware, async (req: any, res: Response) => {
+    const existing = await dbManager.getTransferByReference(req.params.reference);
+    if (!existing) return res.status(404).json({ error: 'Transfer reference not found' });
+
+    const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this transfer reference' });
+
     const result = await paystackService.checkTransferStatus(req.params.reference);
     if (!result) return res.status(404).json({ error: 'Transfer reference not found' });
     res.json(result);
   });
 
-  app.post('/api/paystack/initialize-deposit', optionalAuthMiddleware, async (req: any, res: Response) => {
+  app.post('/api/paystack/initialize-deposit', authMiddleware, async (req: any, res: Response) => {
     const { email, amount, currency, goalId, profileId, callbackUrl } = req.body;
-    if (!amount || Number(amount) <= 0 || !goalId || !profileId) {
-      return res.status(400).json({ error: 'amount, goalId, and profileId are required' });
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0 || !goalId || !profileId) {
+      return res.status(400).json({ error: 'Valid amount, goalId, and profileId are required' });
     }
 
-    const userEmail = email || req.user?.email || 'saver@ledgerapp.io';
+    const { profile, forbidden } = await resolveAuthorizedProfile(profileId, req.user);
+    if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this profile' });
+
+    const goal = await dbManager.getGoal(String(goalId));
+    if (!goal || goal.profileId !== profile.id) {
+      return res.status(404).json({ error: 'Savings vault not found in this profile' });
+    }
+
+    let safeCallbackUrl: string | undefined;
+    if (typeof callbackUrl === 'string' && callbackUrl.trim()) {
+      try {
+        const parsed = new URL(callbackUrl.trim());
+        if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && isOriginTrustedForRequest(parsed.origin, req)) {
+          safeCallbackUrl = parsed.toString();
+        }
+      } catch {}
+    }
+
+    const userEmail = req.user.email || (typeof email === 'string' && email.includes('@') ? email : 'saver@fimara.xyz');
     try {
       const initResult = await paystackService.initializeDeposit({
         email: userEmail,
-        amount: Number(amount),
-        currency: currency || 'GHS',
-        goalId,
-        profileId,
-        callbackUrl,
+        amount: numAmount,
+        currency: typeof currency === 'string' && currency ? currency : 'GHS',
+        goalId: goal.id,
+        profileId: profile.id,
+        callbackUrl: safeCallbackUrl,
       });
       res.json(initResult);
     } catch (err: any) {
@@ -2031,8 +2323,14 @@ async function startServer() {
     }
   });
 
-  app.get('/api/paystack/verify-deposit/:reference', optionalAuthMiddleware, async (req: Request, res: Response) => {
+  app.get('/api/paystack/verify-deposit/:reference', authMiddleware, async (req: any, res: Response) => {
     try {
+      const existing = await dbManager.getTransferByReference(req.params.reference);
+      if (!existing) return res.status(404).json({ status: 'failed', message: 'Transaction reference not found' });
+
+      const { profile, forbidden } = await resolveAuthorizedProfile(existing.profileId, req.user);
+      if (forbidden || !profile) return res.status(403).json({ error: 'Access denied to this deposit reference' });
+
       const result = await paystackService.verifyDeposit(req.params.reference);
       res.json(result);
     } catch (err: any) {
@@ -2044,19 +2342,29 @@ async function startServer() {
   // AUDIT LOGS & SETTINGS
   // ==========================================
 
-  app.get('/api/audit-logs', optionalAuthMiddleware, async (_req: Request, res: Response) => {
+  app.get('/api/audit-logs', authMiddleware, async (req: any, res: Response) => {
     const logs = await dbManager.getAuditLogs();
-    res.json(logs);
+    if (req.user.role === 'admin') {
+      return res.json(logs);
+    }
+    const userProfiles = await dbManager.getProfiles(req.user.userId);
+    const ownedIds = new Set([req.user.userId, ...userProfiles.map((p) => p.id)]);
+    const filtered = logs.filter(
+      (log) =>
+        (log.entityId && ownedIds.has(log.entityId)) ||
+        (log.meta?.userId && log.meta.userId === req.user.userId)
+    );
+    res.json(filtered);
   });
 
-  app.get('/api/settings', async (req: Request, res: Response) => {
-    const profiles = await dbManager.getProfiles();
-    const profileId = (req.query.profileId as string) || profiles[0]?.id;
-    const profile = (await dbManager.getProfile(profileId)) || profiles[0];
+  app.get('/api/settings', authMiddleware, async (req: any, res: Response) => {
+    const { profile, forbidden } = await resolveAuthorizedProfile(req.query.profileId as string | undefined, req.user);
+    if (forbidden) return res.status(403).json({ error: 'Access denied to this profile' });
+
     const dbStatus = await dbManager.getDbStatus();
     res.json({
       profile,
-      database: dbStatus,
+      database: { connected: dbStatus.connected, databaseName: dbStatus.databaseName },
       paystack: {
         isConfigured: paystackService.isKeyConfigured(),
         isLiveMode: paystackService.isLiveMode(),
@@ -2065,12 +2373,12 @@ async function startServer() {
     });
   });
 
-  app.get('/api/db/status', async (_req: Request, res: Response) => {
+  app.get('/api/db/status', authMiddleware, async (_req: Request, res: Response) => {
     const status = await dbManager.getDbStatus();
-    res.json(status);
+    res.json({ connected: status.connected });
   });
 
-  app.post('/api/db/clean-sample-data', authMiddleware, async (_req: Request, res: Response) => {
+  app.post('/api/db/clean-sample-data', adminMiddleware, async (_req: Request, res: Response) => {
     const result = await dbManager.cleanSampleData();
     res.json({
       success: true,
@@ -2079,7 +2387,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/db/wipe-all', authMiddleware, async (req: Request, res: Response) => {
+  app.post('/api/db/wipe-all', adminMiddleware, async (req: Request, res: Response) => {
     const { keepProfiles } = req.body;
     await dbManager.wipeAllData(keepProfiles !== false);
     res.json({
@@ -2088,7 +2396,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/migrate', authMiddleware, async (req: Request, res: Response) => {
+  app.post('/api/migrate', adminMiddleware, async (req: Request, res: Response) => {
     const payload = req.body;
     if (payload && (payload.profiles || payload.data)) {
       if (payload.profiles) {
@@ -2099,8 +2407,11 @@ async function startServer() {
     res.status(400).json({ error: 'Invalid migration payload shape' });
   });
 
-  app.get('/api/export-all', authMiddleware, async (_req: Request, res: Response) => {
-    const raw = await dbManager.exportAll();
+  app.get('/api/export-all', authMiddleware, async (req: any, res: Response) => {
+    const raw =
+      req.user.role === 'admin' && req.query.all === 'true'
+        ? await dbManager.exportAll()
+        : await dbManager.exportForUser(req.user.userId);
     const sanitized = {
       ...raw,
       exportedAt: new Date().toISOString(),
@@ -2116,15 +2427,20 @@ async function startServer() {
   // (40 messages per 8 hours, 4-hour cooldown lock)
   // ==========================================
 
-  app.get('/api/ai/quota', optionalAuthMiddleware, (req: any, res: Response) => {
-    const profileId = (req.query.profileId as string) || (req.headers['x-profile-id'] as string);
-    const userId = req.user?.userId || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'default_user';
-    const quotaKey = profileId ? `prof_${profileId}` : `usr_${userId}`;
+  app.get('/api/ai/quota', authMiddleware, async (req: any, res: Response) => {
+    const requestedProfileId = (req.query.profileId as string) || (req.headers['x-profile-id'] as string);
+    if (requestedProfileId) {
+      const { profile, forbidden } = await resolveAuthorizedProfile(requestedProfileId, req.user);
+      if (forbidden || !profile) {
+        return res.status(403).json({ error: 'Access denied to this profile' });
+      }
+    }
+    const quotaKey = requestedProfileId ? `prof_${requestedProfileId}` : `usr_${req.user.userId}`;
     const quota = dbManager.getAIMessageQuota(quotaKey);
     res.json(quota);
   });
 
-  app.post('/api/ai/chat', optionalAuthMiddleware, async (req: any, res: Response) => {
+  app.post('/api/ai/chat', authMiddleware, async (req: any, res: Response) => {
     try {
       const { messages, model, enableSearch, profileContext, profileId } = req.body;
 
@@ -2132,10 +2448,15 @@ async function startServer() {
         return res.status(400).json({ error: 'Messages array is required' });
       }
 
-      // Check rate limit: 40 messages per 8 hours counted per profile
       const activeProfileId = profileId || profileContext?.profileId || (req.headers['x-profile-id'] as string);
-      const userId = req.user?.userId || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'default_user';
-      const quotaKey = activeProfileId ? `prof_${activeProfileId}` : `usr_${userId}`;
+      if (activeProfileId) {
+        const { profile, forbidden } = await resolveAuthorizedProfile(activeProfileId, req.user);
+        if (forbidden || !profile) {
+          return res.status(403).json({ error: 'Access denied to this profile' });
+        }
+      }
+
+      const quotaKey = activeProfileId ? `prof_${activeProfileId}` : `usr_${req.user.userId}`;
       const quotaCheck = dbManager.checkAndRecordAIMessage(quotaKey);
 
       if (!quotaCheck.allowed) {
@@ -2165,7 +2486,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/parse-transaction', optionalAuthMiddleware, async (req: any, res: Response) => {
+  app.post('/api/ai/parse-transaction', authMiddleware, async (req: any, res: Response) => {
     try {
       const { text, imageBase64, mimeType } = req.body;
       if (!text && !imageBase64) {
@@ -2216,27 +2537,61 @@ async function startServer() {
   const activeWsConnections = new Map<string, number>();
 
   server.on('upgrade', (request, socket, head) => {
-    const pathname = request.url ? new URL(request.url, `http://${request.headers.host}`).pathname : '';
+    const pathname = request.url ? new URL(request.url, `http://${request.headers.host || 'localhost'}`).pathname : '';
     if (pathname === '/api/live' || pathname === '/live') {
-      const clientIp = (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || request.socket.remoteAddress || 'unknown';
-      const currentActive = activeWsConnections.get(clientIp) || 0;
+      const originHeader = request.headers.origin as string | undefined;
+      if (originHeader && !isOriginTrustedForRequest(originHeader, request as any)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
 
-      // Rate limit concurrent Live Voice sessions per client IP to prevent quota drainage or memory attacks
+      // Extract JWT from Cookie or Authorization header before upgrading WebSocket
+      let wsToken: string | null = null;
+      const rawCookies = request.headers.cookie;
+      if (rawCookies) {
+        for (const pair of rawCookies.split(';')) {
+          const idx = pair.indexOf('=');
+          if (idx > 0) {
+            const k = pair.slice(0, idx).trim();
+            if (k === COOKIE_NAME) {
+              wsToken = decodeURIComponent(pair.slice(idx + 1).trim());
+              break;
+            }
+          }
+        }
+      }
+      if (!wsToken && request.headers.authorization?.startsWith('Bearer ')) {
+        wsToken = request.headers.authorization.substring(7);
+      }
+
+      const verifiedUser = wsToken ? verifyToken(wsToken) : null;
+      if (!verifiedUser) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+      const clientIp = (request.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || request.socket.remoteAddress || 'unknown';
+      const rateKey = `${verifiedUser.userId}_${clientIp}`;
+      const currentActive = activeWsConnections.get(rateKey) || 0;
+
+      // Rate limit concurrent Live Voice sessions per user/IP
       if (currentActive >= 4) {
         socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
         socket.destroy();
         return;
       }
 
-      activeWsConnections.set(clientIp, currentActive + 1);
+      activeWsConnections.set(rateKey, currentActive + 1);
 
       liveWss.handleUpgrade(request, socket, head, (ws) => {
         ws.on('close', () => {
-          const active = activeWsConnections.get(clientIp) || 1;
+          const active = activeWsConnections.get(rateKey) || 1;
           if (active <= 1) {
-            activeWsConnections.delete(clientIp);
+            activeWsConnections.delete(rateKey);
           } else {
-            activeWsConnections.set(clientIp, active - 1);
+            activeWsConnections.set(rateKey, active - 1);
           }
         });
         liveWss.emit('connection', ws, request);

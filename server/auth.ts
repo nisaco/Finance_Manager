@@ -69,30 +69,32 @@ export async function authMiddleware(req: any, res: Response, next: NextFunction
     return;
   }
 
-  // Fetch full normalized user to always have up-to-date role
   const user = await dbManager.findUserById(payload.userId);
   if (user) {
-    const isOwner =
-      user.email?.toLowerCase() === 'jnkpappoe@gmail.com' ||
-      user.role === 'admin' ||
-      payload.role === 'admin' ||
-      payload.isStealthAdmin === true;
     req.user = {
       userId: user.id,
       username: user.username,
       email: user.email,
-      role: isOwner ? 'admin' : (user.role || 'user'),
+      role: user.role === 'admin' ? 'admin' : 'user',
     };
-  } else {
-    const isOwner =
-      payload.email?.toLowerCase() === 'jnkpappoe@gmail.com' ||
-      payload.role === 'admin' ||
-      payload.isStealthAdmin === true;
-    req.user = {
-      ...payload,
-      role: isOwner ? 'admin' : (payload.role || 'user'),
-    };
+    next();
+    return;
   }
+
+  // If persistent DB is connected and user no longer exists, reject stale token
+  const dbStatus = await dbManager.getDbStatus();
+  if (dbStatus.connected) {
+    res.status(401).json({ error: 'Account no longer exists or session is invalid. Please sign in again.' });
+    return;
+  }
+
+  // Ephemeral in-memory mode fallback after dev hot-restart
+  req.user = {
+    userId: payload.userId,
+    username: payload.username,
+    email: payload.email,
+    role: payload.role === 'admin' ? 'admin' : 'user',
+  };
   next();
 }
 
@@ -110,46 +112,81 @@ export async function adminMiddleware(req: any, res: Response, next: NextFunctio
   }
 
   const user = await dbManager.findUserById(payload.userId);
-  const isOwner =
-    user?.email?.toLowerCase() === 'jnkpappoe@gmail.com' ||
-    payload.email?.toLowerCase() === 'jnkpappoe@gmail.com' ||
-    user?.role === 'admin' ||
-    payload.role === 'admin' ||
-    payload.isStealthAdmin === true;
+  if (!user) {
+    res.status(401).json({ error: 'Administrator account not found. Please sign in again.' });
+    return;
+  }
 
-  if (!isOwner) {
+  if (user.role !== 'admin') {
     res.status(403).json({ error: 'Access denied: Admin privileges are strictly restricted to authorized administrators.' });
     return;
   }
 
   req.user = {
-    ...(user || payload),
+    userId: user.id,
+    id: user.id,
+    username: user.username,
+    email: user.email,
     role: 'admin',
   };
   next();
 }
 
-export function optionalAuthMiddleware(req: any, _res: Response, next: NextFunction): void {
+export async function optionalAuthMiddleware(req: any, _res: Response, next: NextFunction): Promise<void> {
   const token = extractToken(req);
   if (token) {
     const payload = verifyToken(token);
     if (payload) {
-      req.user = payload;
+      const user = await dbManager.findUserById(payload.userId);
+      if (user) {
+        req.user = {
+          userId: user.id,
+          username: user.username,
+          email: user.email,
+          role: user.role === 'admin' ? 'admin' : 'user',
+        };
+      } else {
+        const dbStatus = await dbManager.getDbStatus();
+        if (!dbStatus.connected) {
+          req.user = {
+            userId: payload.userId,
+            username: payload.username,
+            email: payload.email,
+            role: payload.role === 'admin' ? 'admin' : 'user',
+          };
+        }
+      }
     }
   }
   next();
 }
 
 export async function verifyPin(pin: string): Promise<boolean> {
-  return true;
+  if (typeof pin !== 'string' || !pin.trim()) return false;
+  const storedHash = await dbManager.getPinHash();
+  if (!storedHash) return false;
+  try {
+    return bcrypt.compareSync(pin.trim(), storedHash);
+  } catch {
+    return false;
+  }
 }
 
 export async function setPin(pin: string): Promise<void> {
-  const hash = bcrypt.hashSync(pin, 10);
+  const hash = bcrypt.hashSync(pin.trim(), 10);
   await dbManager.setPinHash(hash);
 }
 
-const failedAttemptsMap = new Map<string, { count: number; lockedUntil: number }>();
+const failedAttemptsMap = new Map<string, { count: number; lockedUntil: number; updatedAt: number }>();
+
+function pruneFailedAttempts(now: number): void {
+  if (failedAttemptsMap.size < 2000) return;
+  for (const [k, v] of failedAttemptsMap.entries()) {
+    if ((v.lockedUntil > 0 && v.lockedUntil < now) || now - v.updatedAt > 24 * 60 * 60 * 1000) {
+      failedAttemptsMap.delete(k);
+    }
+  }
+}
 
 export function checkRateLimit(key: string, maxAttempts = 5, lockDurationMs = 15 * 60 * 1000): { allowed: boolean; remainingMs?: number } {
   const record = failedAttemptsMap.get(key);
@@ -158,8 +195,13 @@ export function checkRateLimit(key: string, maxAttempts = 5, lockDurationMs = 15
   if (record.lockedUntil > now) {
     return { allowed: false, remainingMs: record.lockedUntil - now };
   }
+  if (record.lockedUntil > 0 && record.lockedUntil <= now) {
+    failedAttemptsMap.delete(key);
+    return { allowed: true };
+  }
   if (record.count >= maxAttempts) {
     record.lockedUntil = now + lockDurationMs;
+    record.updatedAt = now;
     return { allowed: false, remainingMs: lockDurationMs };
   }
   return { allowed: true };
@@ -167,8 +209,10 @@ export function checkRateLimit(key: string, maxAttempts = 5, lockDurationMs = 15
 
 export function registerFailedAttempt(key: string, maxAttempts = 5, lockDurationMs = 15 * 60 * 1000): void {
   const now = Date.now();
-  const record = failedAttemptsMap.get(key) || { count: 0, lockedUntil: 0 };
+  pruneFailedAttempts(now);
+  const record = failedAttemptsMap.get(key) || { count: 0, lockedUntil: 0, updatedAt: now };
   record.count += 1;
+  record.updatedAt = now;
   if (record.count >= maxAttempts) {
     record.lockedUntil = now + lockDurationMs;
   }

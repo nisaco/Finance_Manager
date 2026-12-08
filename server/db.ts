@@ -1,5 +1,6 @@
 import { MongoClient, Db } from 'mongodb';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import {
   User,
   Profile,
@@ -384,14 +385,19 @@ export class LedgerMongoDbManager {
     return this.normalizeUser(mem);
   }
 
+  private escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
   public async findUserByUsername(username: string): Promise<User | null> {
+    if (typeof username !== 'string' || !username.trim()) return null;
     const cleanUsername = username.trim().toLowerCase();
     try {
       const db = await this.getDb();
       if (db) {
         const user = await db
           .collection<User>('users')
-          .findOne({ username: { $regex: `^${cleanUsername}$`, $options: 'i' } }, { projection: { _id: 0 } });
+          .findOne({ username: { $regex: `^${this.escapeRegex(cleanUsername)}$`, $options: 'i' } }, { projection: { _id: 0 } });
         if (user) return this.normalizeUser(user);
       }
     } catch (err) {
@@ -402,13 +408,14 @@ export class LedgerMongoDbManager {
   }
 
   public async findUserByEmail(email: string): Promise<User | null> {
+    if (typeof email !== 'string' || !email.trim()) return null;
     const cleanEmail = email.trim().toLowerCase();
     try {
       const db = await this.getDb();
       if (db) {
         const user = await db
           .collection<User>('users')
-          .findOne({ email: { $regex: `^${cleanEmail}$`, $options: 'i' } }, { projection: { _id: 0 } });
+          .findOne({ email: { $regex: `^${this.escapeRegex(cleanEmail)}$`, $options: 'i' } }, { projection: { _id: 0 } });
         if (user) return this.normalizeUser(user);
       }
     } catch (err) {
@@ -419,6 +426,7 @@ export class LedgerMongoDbManager {
   }
 
   public async findUserByUsernameOrEmail(identifier: string): Promise<User | null> {
+    if (typeof identifier !== 'string' || !identifier.trim()) return null;
     const clean = identifier.trim().toLowerCase();
     const byEmail = await this.findUserByEmail(clean);
     if (byEmail) return byEmail;
@@ -558,70 +566,57 @@ export class LedgerMongoDbManager {
     return true;
   }
 
+  public async clearUserResetCode(userId: string): Promise<void> {
+    const idx = this.memUsers.findIndex((u) => u.id === userId);
+    if (idx !== -1) {
+      delete this.memUsers[idx].resetCode;
+      delete this.memUsers[idx].resetCodeExpiresAt;
+    }
+    try {
+      const db = await this.getDb();
+      if (db) {
+        await db.collection('users').updateOne(
+          { id: userId },
+          { $unset: { resetCode: '', resetCodeExpiresAt: '' } }
+        );
+      }
+    } catch {}
+  }
+
   public async resetUserPassword(
     identifier: string,
     code: string,
     newPasswordHash: string
   ): Promise<{ success: boolean; user?: User; error?: string }> {
-    const cleanIdentifier = (identifier || '').trim().toLowerCase();
-    const cleanCode = (code || '').trim();
+    const cleanIdentifier = typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
+    const cleanCode = typeof code === 'string' ? code.trim() : '';
 
-    if (!cleanCode || cleanCode.length < 6) {
+    if (!cleanIdentifier || cleanIdentifier.includes('*')) {
+      return { success: false, error: 'Account email or username is required to verify the reset code.' };
+    }
+
+    if (!cleanCode || !/^\d{6}$/.test(cleanCode)) {
       return { success: false, error: 'Please enter a valid 6-digit verification code.' };
     }
 
-    let user: User | null = null;
+    const user = await this.findUserByUsernameOrEmail(cleanIdentifier);
 
-    // 1. If not masked with '*', try finding by exact email or username
-    if (cleanIdentifier && !cleanIdentifier.includes('*')) {
-      user = await this.findUserByUsernameOrEmail(cleanIdentifier);
-    }
-
-    // 2. If not found or if identifier was masked (e.g. j***e@gmail.com), find by active reset code
-    if (!user) {
-      const now = Date.now();
-      // Search in memory for an active unexpired reset code
-      const memMatch = this.memUsers.find(
-        (u) =>
-          u.resetCode === cleanCode &&
-          (!u.resetCodeExpiresAt || new Date(u.resetCodeExpiresAt).getTime() >= now)
-      );
-      if (memMatch) {
-        user = this.normalizeUser(memMatch);
-      }
-
-      // If still not found and DB exists, search MongoDB
-      if (!user) {
-        try {
-          const db = await this.getDb();
-          if (db) {
-            const dbMatch = await db.collection<User>('users').findOne({
-              resetCode: cleanCode,
-              $or: [
-                { resetCodeExpiresAt: { $exists: false } },
-                { resetCodeExpiresAt: { $gte: new Date().toISOString() } },
-              ],
-            });
-            if (dbMatch) {
-              user = this.normalizeUser(dbMatch);
-            }
-          }
-        } catch (err) {
-          console.error('[DATABASE] resetUserPassword code search error:', err);
-        }
-      }
-    }
-
-    if (!user) {
+    if (!user || !user.resetCode) {
       return { success: false, error: 'Invalid or expired verification code. Please request a new one.' };
     }
 
-    if (!user.resetCode || user.resetCode !== cleanCode) {
-      return { success: false, error: 'Invalid reset code. Please check your email and try again.' };
+    if (user.resetCodeExpiresAt && new Date(user.resetCodeExpiresAt).getTime() < Date.now()) {
+      await this.clearUserResetCode(user.id);
+      return { success: false, error: 'Reset code has expired. Please request a new one.' };
     }
 
-    if (user.resetCodeExpiresAt && new Date(user.resetCodeExpiresAt).getTime() < Date.now()) {
-      return { success: false, error: 'Reset code has expired. Please request a new one.' };
+    const storedBuf = Buffer.from(String(user.resetCode), 'utf8');
+    const providedBuf = Buffer.from(cleanCode, 'utf8');
+    const codeMatches =
+      storedBuf.length === providedBuf.length && crypto.timingSafeEqual(storedBuf, providedBuf);
+
+    if (!codeMatches) {
+      return { success: false, error: 'Invalid reset code. Please check your email and try again.' };
     }
 
     const idx = this.memUsers.findIndex((u) => u.id === user.id);
@@ -1130,17 +1125,10 @@ export class LedgerMongoDbManager {
     try {
       const db = await this.getDb();
       if (db) {
-        const query = userId ? { $or: [{ userId }, { userId: { $exists: false } }] } : {};
+        const query = userId ? { userId } : {};
         const list = await db.collection<Profile>('profiles').find(query, { projection: { _id: 0 } }).toArray();
         if (list.length > 0) {
-          // If filtering by userId, prefer user-scoped profiles
-          const userSpecific = userId ? list.filter((p) => p.userId === userId) : list;
-          if (userSpecific.length > 0) {
-            return userSpecific.map((p) => this.sanitizeProfile(p));
-          }
-          if (list.length > 0 && !userId) {
-            return list.map((p) => this.sanitizeProfile(p));
-          }
+          return list.map((p) => this.sanitizeProfile(p));
         }
         
         // Auto-initialize default profile for this user or workspace
@@ -1232,10 +1220,9 @@ export class LedgerMongoDbManager {
   }
 
   public async getProfile(id: string): Promise<Profile | null> {
+    if (typeof id !== 'string' || !id.trim()) return null;
     const raw = await this.getRawProfile(id);
-    if (raw) return this.sanitizeProfile(raw);
-    const all = await this.getProfiles();
-    return all[0] || null;
+    return raw ? this.sanitizeProfile(raw) : null;
   }
 
   public async verifyProfilePin(id: string, pin: string): Promise<boolean> {
@@ -1457,6 +1444,19 @@ export class LedgerMongoDbManager {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
+  public async getTransaction(id: string): Promise<Transaction | null> {
+    if (typeof id !== 'string' || !id.trim()) return null;
+    try {
+      const db = await this.getDb();
+      if (db) {
+        return await db.collection<Transaction>('transactions').findOne({ id }, { projection: { _id: 0 } });
+      }
+    } catch (err) {
+      console.error('[DATABASE] Failed to read transaction from MongoDB:', err);
+    }
+    return this.memTransactions.find((t) => t.id === id) || null;
+  }
+
   public async createTransaction(tx: Omit<Transaction, 'id' | 'createdAt'>): Promise<Transaction> {
     const newTx: Transaction = {
       ...tx,
@@ -1541,9 +1541,23 @@ export class LedgerMongoDbManager {
     return this.memBudgets.filter((b) => b.profileId === profileId);
   }
 
+  public async getBudget(id: string): Promise<Budget | null> {
+    if (typeof id !== 'string' || !id.trim()) return null;
+    try {
+      const db = await this.getDb();
+      if (db) {
+        return await db.collection<Budget>('budgets').findOne({ id }, { projection: { _id: 0 } });
+      }
+    } catch (err) {
+      console.error('[DATABASE] Failed to read budget from MongoDB:', err);
+    }
+    return this.memBudgets.find((b) => b.id === id) || null;
+  }
+
   public async upsertBudget(budget: Omit<Budget, 'id'>): Promise<Budget> {
+    const cleanCategory = typeof budget.category === 'string' ? budget.category.trim() : '';
     const idx = this.memBudgets.findIndex(
-      (b) => b.profileId === budget.profileId && b.category.toLowerCase() === budget.category.toLowerCase()
+      (b) => b.profileId === budget.profileId && b.category.toLowerCase() === cleanCategory.toLowerCase()
     );
 
     let resultBudget: Budget;
@@ -1554,6 +1568,7 @@ export class LedgerMongoDbManager {
     } else {
       resultBudget = {
         ...budget,
+        category: cleanCategory,
         id: `bgt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       };
       this.memBudgets.push(resultBudget);
@@ -1564,7 +1579,7 @@ export class LedgerMongoDbManager {
       if (db) {
         const existing = await db.collection<Budget>('budgets').findOne({
           profileId: budget.profileId,
-          category: { $regex: new RegExp(`^${budget.category}$`, 'i') },
+          category: { $regex: `^${this.escapeRegex(cleanCategory)}$`, $options: 'i' },
         });
 
         if (existing) {
@@ -1581,7 +1596,7 @@ export class LedgerMongoDbManager {
       console.error('[DATABASE] Failed to upsert budget in MongoDB:', err);
     }
 
-    await this.logAudit('budget.upserted', 'Budget', resultBudget.id, budget);
+    await this.logAudit('budget.upserted', 'Budget', resultBudget.id, { ...budget, category: cleanCategory });
     return resultBudget;
   }
 
@@ -1919,12 +1934,43 @@ export class LedgerMongoDbManager {
   }
 
   // Backup & Restore
+  public async exportForUser(userId: string): Promise<Partial<LedgerDatabase>> {
+    const userProfiles = await this.getProfiles(userId);
+    const profileIds = userProfiles.map((p) => p.id);
+    if (profileIds.length === 0) {
+      return { profiles: [], transactions: [], budgets: [], goals: [], debts: [], transfers: [] };
+    }
+    try {
+      const db = await this.getDb();
+      if (db) {
+        const [transactions, budgets, goals, debts, transfers] = await Promise.all([
+          db.collection<Transaction>('transactions').find({ profileId: { $in: profileIds } }, { projection: { _id: 0 } }).toArray(),
+          db.collection<Budget>('budgets').find({ profileId: { $in: profileIds } }, { projection: { _id: 0 } }).toArray(),
+          db.collection<Goal>('goals').find({ profileId: { $in: profileIds } }, { projection: { _id: 0 } }).toArray(),
+          db.collection<Debt>('debts').find({ profileId: { $in: profileIds } }, { projection: { _id: 0 } }).toArray(),
+          db.collection<FundTransfer>('transfers').find({ profileId: { $in: profileIds } }, { projection: { _id: 0 } }).toArray(),
+        ]);
+        return { profiles: userProfiles, transactions, budgets, goals, debts, transfers };
+      }
+    } catch (err) {
+      console.error('[DATABASE] Failed to export user data from MongoDB:', err);
+    }
+    return {
+      profiles: userProfiles,
+      transactions: this.memTransactions.filter((t) => profileIds.includes(t.profileId)),
+      budgets: this.memBudgets.filter((b) => profileIds.includes(b.profileId)),
+      goals: this.memGoals.filter((g) => profileIds.includes(g.profileId)),
+      debts: this.memDebts.filter((d) => profileIds.includes(d.profileId)),
+      transfers: this.memTransfers.filter((tf) => profileIds.includes(tf.profileId)),
+    };
+  }
+
   public async exportAll(): Promise<Partial<LedgerDatabase>> {
     try {
       const db = await this.getDb();
       if (db) {
         const [profiles, transactions, budgets, goals, debts, transfers] = await Promise.all([
-          db.collection<Profile>('profiles').find({}, { projection: { _id: 0 } }).toArray(),
+          db.collection<Profile>('profiles').find({}, { projection: { _id: 0, pinHash: 0 } }).toArray(),
           db.collection<Transaction>('transactions').find({}, { projection: { _id: 0 } }).toArray(),
           db.collection<Budget>('budgets').find({}, { projection: { _id: 0 } }).toArray(),
           db.collection<Goal>('goals').find({}, { projection: { _id: 0 } }).toArray(),
@@ -1945,7 +1991,7 @@ export class LedgerMongoDbManager {
     }
 
     return {
-      profiles: this.memProfiles,
+      profiles: this.memProfiles.map((p) => this.sanitizeProfile(p)),
       transactions: this.memTransactions,
       budgets: this.memBudgets,
       goals: this.memGoals,

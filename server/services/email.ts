@@ -8,6 +8,15 @@ export interface EmailResult {
   reason?: string;
 }
 
+function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Creates a Nodemailer transport using configured environment variables:
  * - Direct SMTP: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE
@@ -114,15 +123,15 @@ export async function sendPasswordResetEmail(
       <div class="subhead">Security Verification</div>
     </div>
 
-    <div class="greeting">Hello ${username || 'there'},</div>
+    <div class="greeting">Hello ${escapeHtml(username || 'there')},</div>
     <div class="message">
-      We received a request to reset your password for your Ledger account associated with <strong>${cleanToEmail}</strong>.
+      We received a request to reset your password for your Ledger account associated with <strong>${escapeHtml(cleanToEmail)}</strong>.
       Use the 6-digit verification code below to authorize the password change:
     </div>
 
     <div class="code-box">
       <div class="code-label">Your Verification Code</div>
-      <div class="code-number">${resetCode}</div>
+      <div class="code-number">${escapeHtml(resetCode)}</div>
       <div class="code-expires">Expires in 15 minutes • Do not share this code with anyone</div>
     </div>
 
@@ -190,16 +199,7 @@ export async function sendPasswordResetEmail(
 
   // 3. Fallback when neither SMTP nor Resend API key is provided yet
   console.warn(
-    `\n=========================================================================\n` +
-    `[EMAIL SERVICE NOTICE] No SMTP credentials or RESEND_API_KEY detected in environment variables.\n` +
-    `To dispatch real emails directly to ${cleanToEmail}'s inbox:\n` +
-    `  1. Set SMTP_USER (e.g. your Gmail address: jnkpappoe@gmail.com)\n` +
-    `  2. Set SMTP_PASS (a 16-character Google App Password from myaccount.google.com/apppasswords)\n` +
-    `  (Or configure RESEND_API_KEY in the Settings menu)\n` +
-    `[SERVER LOG FOR TESTING ONLY - NEVER EXPOSED IN BROWSER]:\n` +
-    `  Recipient: ${cleanToEmail}\n` +
-    `  Verification Code: ${resetCode}\n` +
-    `=========================================================================\n`
+    `[EMAIL SERVICE NOTICE] No SMTP credentials or RESEND_API_KEY configured; reset email queued only for ${cleanToEmail}.`
   );
 
   return {
@@ -263,15 +263,15 @@ export async function sendOfflinePinConfirmationEmail(
       <div class="subhead">Offline Security Confirmation</div>
     </div>
 
-    <div class="greeting">Hello ${username || 'there'},</div>
+    <div class="greeting">Hello ${escapeHtml(username || 'there')},</div>
     <div class="message">
-      You have successfully set up a 4-digit Offline Passcode for your Fimara account (<strong>${cleanToEmail}</strong>).
+      You have successfully set up a 4-digit Offline Passcode for your Fimara account (<strong>${escapeHtml(cleanToEmail)}</strong>).
       Keep this email safe in case you ever need a reference.
     </div>
 
     <div class="pin-box">
       <div class="pin-label">Your 4-Digit Offline Passcode</div>
-      <div class="pin-number">${pin}</div>
+      <div class="pin-number">${escapeHtml(pin)}</div>
       <div class="pin-hint">Use this PIN to unlock your local ledger when offline</div>
     </div>
 
@@ -338,7 +338,7 @@ export async function sendOfflinePinConfirmationEmail(
     }
   }
 
-  console.log(`[OFFLINE PIN CONFIGURED] Email confirmation queued for ${cleanToEmail} (PIN: ${pin})`);
+  console.log(`[OFFLINE PIN CONFIGURED] Email confirmation queued for ${cleanToEmail}`);
   return {
     sent: false,
     isMockOrFallback: true,

@@ -175,13 +175,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const googleBtnLoginRef = useRef<HTMLDivElement>(null);
   const googleBtnSignupRef = useRef<HTMLDivElement>(null);
 
-  // Google Sign-In & Username Selection Modal state
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [googleEmail, setGoogleEmail] = useState('');
-  const [googleName, setGoogleName] = useState('');
-  const [googleUsername, setGoogleUsername] = useState('');
+  // Google Identity Services UI state
   const [isGoogleProcessing, setIsGoogleProcessing] = useState(false);
-  const [googleError, setGoogleError] = useState<string | null>(null);
 
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -319,16 +314,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     };
   }, [renderGsiButtons]);
 
-  const handleOpenGoogleModal = () => {
-    setGoogleError(null);
-    if (email && email.includes('@')) {
-      setGoogleEmail(email);
-      setGoogleUsername(username || email.split('@')[0]);
-    } else if (loginIdentifier && loginIdentifier.includes('@')) {
-      setGoogleEmail(loginIdentifier);
-      setGoogleUsername(loginIdentifier.split('@')[0]);
-    }
-    setShowGoogleModal(true);
+  const handleGoogleUnavailable = () => {
+    setFormError(
+      'Google Sign-In could not open in this window. Use the Google button above if available, or sign in with your email and password.'
+    );
   };
 
   const handleTriggerGoogleAuth = () => {
@@ -344,49 +333,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
         window.google.accounts.id.prompt((notification: any) => {
           if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-            handleOpenGoogleModal();
+            handleGoogleUnavailable();
           }
         });
       } catch {
-        handleOpenGoogleModal();
+        handleGoogleUnavailable();
       }
     } else {
-      handleOpenGoogleModal();
-    }
-  };
-
-  const handleGoogleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGoogleError(null);
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!googleEmail.trim() || !emailRegex.test(googleEmail.trim())) {
-      setGoogleError('Please enter a valid Google email address.');
-      return;
-    }
-
-    if (googleUsername && googleUsername.trim().length < 3) {
-      setGoogleError('Username must be at least 3 characters.');
-      return;
-    }
-
-    setIsGoogleProcessing(true);
-    try {
-      const res = await loginWithGoogle({
-        email: googleEmail.trim(),
-        name: googleName.trim() || googleEmail.split('@')[0],
-        requestedUsername: googleUsername.trim(),
-      });
-
-      if (!res.success) {
-        setIsGoogleProcessing(false);
-        setGoogleError(res.error || 'Failed to authenticate with Google');
-      } else {
-        setShowGoogleModal(false);
-      }
-    } catch {
-      setIsGoogleProcessing(false);
-      setGoogleError('Failed to complete Google Sign-In. Please try again.');
+      handleGoogleUnavailable();
     }
   };
 
@@ -1311,8 +1265,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     {!gsiLoaded && (
                       <button
                         type="button"
+                        disabled={isGoogleProcessing}
                         onClick={handleTriggerGoogleAuth}
-                        className="w-full lg-btn lg-btn-quiet text-sm min-h-[44px] flex items-center justify-center gap-2"
+                        className="w-full lg-btn lg-btn-quiet text-sm min-h-[44px] flex items-center justify-center gap-2 disabled:opacity-60"
                       >
                         <svg className="w-4 h-4" viewBox="0 0 24 24">
                           <path
@@ -1519,8 +1474,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                         {!gsiLoaded && (
                           <button
                             type="button"
+                            disabled={isGoogleProcessing}
                             onClick={handleTriggerGoogleAuth}
-                            className="w-full lg-btn lg-btn-quiet text-sm min-h-[44px] flex items-center justify-center gap-2"
+                            className="w-full lg-btn lg-btn-quiet text-sm min-h-[44px] flex items-center justify-center gap-2 disabled:opacity-60"
                           >
                             <svg className="w-4 h-4" viewBox="0 0 24 24">
                               <path
@@ -1594,150 +1550,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         onClose={() => setShowForgotPasswordModal(false)}
         initialIdentifier={loginIdentifier}
       />
-
-      {/* Google Sign-in & Custom Username Modal */}
-      {showGoogleModal && (
-        <div
-          className="lg-scrim z-50"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Continue with Google"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setShowGoogleModal(false);
-              setGoogleError(null);
-            }
-          }}
-        >
-          <div className="lg-sheet relative max-w-md p-6">
-            <div className="lg-sheet-grip sm:hidden" aria-hidden="true" />
-            <button
-              type="button"
-              onClick={() => {
-                setShowGoogleModal(false);
-                setGoogleError(null);
-              }}
-              className="lg-iconbtn absolute top-4 right-4"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-
-            <div className="flex items-center space-x-3 mb-4 pr-8">
-              <div className="w-9 h-9 rounded-xl bg-sunken border border-line flex items-center justify-center">
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-ink">Continue with Google</h3>
-                <p className="text-xs text-ink-3">Sign in or create your Fimara account</p>
-              </div>
-            </div>
-
-            {googleError && (
-              <div className="mb-3.5 p-3 rounded-xl bg-neg-soft border border-line text-neg text-xs flex items-start space-x-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
-                <div className="flex-1 font-medium">{googleError}</div>
-              </div>
-            )}
-
-            <form onSubmit={handleGoogleSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Google Account Email <span className="text-neg">*</span>
-                </label>
-                <div className="relative">
-                  <Mail
-                    className="w-4 h-4 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2"
-                    strokeWidth={1.75}
-                  />
-                  <input
-                    type="email"
-                    required
-                    value={googleEmail}
-                    onChange={(e) => setGoogleEmail(e.target.value)}
-                    placeholder="user@gmail.com"
-                    className="lg-input pl-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Your Name (Optional)
-                </label>
-                <div className="relative">
-                  <UserIcon
-                    className="w-4 h-4 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2"
-                    strokeWidth={1.75}
-                  />
-                  <input
-                    type="text"
-                    value={googleName}
-                    onChange={(e) => setGoogleName(e.target.value)}
-                    placeholder="e.g. Alex Pappoe"
-                    className="lg-input pl-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Choose Username
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-ink-3">
-                    @
-                  </span>
-                  <input
-                    type="text"
-                    value={googleUsername}
-                    onChange={(e) =>
-                      setGoogleUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
-                    }
-                    placeholder="my_username"
-                    className="lg-input pl-8 text-xs font-mono-num"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex items-center justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGoogleModal(false)}
-                  className="lg-btn lg-btn-quiet text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isGoogleProcessing || !googleEmail.trim()}
-                  className="lg-btn lg-btn-solid text-xs flex items-center gap-1.5"
-                >
-                  {isGoogleProcessing ? 'Authenticating...' : 'Sign In with Google'}
-                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {isSubmitting && (
         <AuthTransitionOverlay

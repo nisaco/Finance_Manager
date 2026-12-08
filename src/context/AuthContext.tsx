@@ -38,9 +38,7 @@ interface AuthContextType {
   setUserRole: (role: 'admin' | 'user') => Promise<{ success: boolean; error?: string }>;
   refreshUser: () => Promise<void>;
   loginWithGoogle: (data: {
-    credential?: string;
-    email?: string;
-    name?: string;
+    credential: string;
     requestedUsername?: string;
   }) => Promise<{ success: boolean; isNewUser?: boolean; user?: User; error?: string }>;
   updateUsername: (newUsername: string) => Promise<{ success: boolean; error?: string }>;
@@ -49,9 +47,6 @@ interface AuthContextType {
     message?: string;
     email?: string;
     maskedEmail?: string;
-    username?: string;
-    emailSent?: boolean;
-    isMockOrFallback?: boolean;
     error?: string;
   }>;
   resetPassword: (data: { email?: string; identifier?: string; code: string; newPassword: string }) => Promise<{ success: boolean; message?: string; error?: string }>;
@@ -484,13 +479,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginWithGoogle = async ({
     credential,
-    email,
-    name,
     requestedUsername,
   }: {
-    credential?: string;
-    email?: string;
-    name?: string;
+    credential: string;
     requestedUsername?: string;
   }) => {
     try {
@@ -498,7 +489,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ credential, email, name, requestedUsername }),
+        body: JSON.stringify({ credential, requestedUsername }),
       });
 
       const data = await res.json();
@@ -563,11 +554,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return {
         success: true,
         message: data.message,
-        email: data.email,
-        maskedEmail: data.maskedEmail,
-        username: data.username,
-        emailSent: data.emailSent,
-        isMockOrFallback: data.isMockOrFallback,
       };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error requesting password reset' };
